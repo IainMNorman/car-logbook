@@ -1,0 +1,712 @@
+# Car Logbook example dashboard.
+#
+# Install: Settings > Dashboards > Add dashboard > New dashboard from scratch,
+# open it, three dots > Edit dashboard > three dots > Raw configuration editor,
+# paste this file.
+#
+# Entity ids you must check (find-and-replace in the editor):
+#   sensor.car_*                      Car Logbook sensors. "car" is the name you gave the
+#                                     car when adding the integration (Car -> sensor.car_...).
+#                                     If another sensor already used a name, HA adds a _2
+#                                     suffix to the new one; fix those ids to match.
+#   geo_location.car_fuel_station_1-5 Nearest fuel stations (only exist with Fuel Finder
+#                                     credentials configured).
+#   device_tracker.my_car, lock.my_car_lock, button.my_car_*, sensor.my_car_*,
+#   binary_sensor.my_car_*
+#                                     EXAMPLES from the Mercedes integration (mbapi2020).
+#                                     Replace with your own car's entities, or delete those
+#                                     cards. They are not part of Car Logbook.
+#
+# Lease view: needs "Track a lease mileage allowance" switched on in the integration's
+# settings, plus apexcharts-card and config-template-card installed from HACS.
+#
+# Graphs use the Car Logbook sensors named Total ... (sensor.car_total_*), which keep
+# long-term statistics, so charts fill in from the day the integration is installed.
+title: Car Logbook
+views:
+- title: Overview
+  path: overview
+  type: sections
+  icon: mdi:car
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: My car
+      icon: mdi:car-sports
+    - type: tile
+      entity: device_tracker.my_car
+      name: Location
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.my_car_fuel_level
+      name: Fuel
+      grid_options:
+        columns: 6
+      icon: mdi:gas-station
+    - type: tile
+      entity: sensor.my_car_range_liquid
+      name: Range
+      grid_options:
+        columns: 6
+      icon: mdi:map-marker-distance
+    - type: tile
+      entity: sensor.my_car_odometer
+      name: Odometer
+      grid_options:
+        columns: 6
+  - type: grid
+    cards:
+    - type: heading
+      heading: Controls
+      icon: mdi:gesture-tap-button
+    - type: tile
+      entity: lock.my_car_lock
+      name: Doors
+      grid_options:
+        columns: 12
+      features:
+      - type: lock-commands
+    - type: tile
+      entity: button.my_car_preclimate_start
+      name: Start preclimate
+      grid_options:
+        columns: 6
+      icon: mdi:fan
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.my_car_preclimate_start
+    - type: tile
+      entity: button.my_car_preclimate_stop
+      name: Stop preclimate
+      grid_options:
+        columns: 6
+      icon: mdi:fan-off
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.my_car_preclimate_stop
+    - type: tile
+      entity: button.my_car_signal_position
+      name: Flash lights / horn
+      grid_options:
+        columns: 6
+      icon: mdi:car-light-high
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.my_car_signal_position
+    - type: tile
+      entity: binary_sensor.my_car_preclimate_status
+      name: Preclimate
+      grid_options:
+        columns: 6
+  - type: grid
+    cards:
+    - type: heading
+      heading: This month
+      icon: mdi:calendar-month
+    - type: tile
+      entity: sensor.car_distance_this_month
+      name: Distance
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_journeys_this_month
+      name: Journeys
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_fuel_used_this_month
+      name: Fuel
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_fuel_cost_this_month
+      name: Cost
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_economy_this_month
+      name: Economy
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_cost_per_mile_this_month
+      name: Per mile
+      grid_options:
+        columns: 6
+    - type: heading
+      heading: Week and year
+      heading_style: subtitle
+    - type: tile
+      entity: sensor.car_distance_this_week
+      name: Week
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_distance_this_year
+      name: Year
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_journeys_this_year
+      name: Journeys (year)
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_fuel_cost_this_year
+      name: Cost (year)
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_business_distance_this_month
+      name: Business (month)
+      grid_options:
+        columns: 12
+  - type: grid
+    cards:
+    - type: heading
+      heading: Last journey
+      icon: mdi:map-marker-path
+    - type: markdown
+      grid_options:
+        columns: full
+      content: '{% set a = ''sensor.car_last_journey_distance'' %}{% if state_attr(a, ''start'') %}**{{ states(a) }} mi** in {{ state_attr(a, ''duration_min'') }} min · {{ state_attr(a, ''start_place'')
+        }} → {{ state_attr(a, ''end_place'') }} · {{ state_attr(a, ''litres'') }} L (£{{ state_attr(a, ''cost'') }}){% else %}No journeys yet.{% endif %}'
+  - type: grid
+    column_span: 2
+    cards:
+    - type: heading
+      heading: Fuel nearby
+      icon: mdi:gas-station
+    - type: map
+      entities:
+      - entity: device_tracker.my_car
+      - entity: geo_location.car_fuel_station_1
+        label_mode: attribute
+        attribute: price_ppl
+      - entity: geo_location.car_fuel_station_2
+        label_mode: attribute
+        attribute: price_ppl
+      - entity: geo_location.car_fuel_station_3
+        label_mode: attribute
+        attribute: price_ppl
+      - entity: geo_location.car_fuel_station_4
+        label_mode: attribute
+        attribute: price_ppl
+      - entity: geo_location.car_fuel_station_5
+        label_mode: attribute
+        attribute: price_ppl
+      auto_fit: true
+      grid_options:
+        columns: 12
+        rows: 7
+    - type: markdown
+      grid_options:
+        columns: 12
+        rows: 7
+      content: |-
+        {% set rows = state_attr('sensor.car_cheapest_nearby_fuel', 'stations') or [] %}{% if rows %}**Cheapest: {{ states('sensor.car_cheapest_nearby_fuel') }} p/L**
+
+        | Station | Distance | p/L |
+        |---|---|---|
+        {% for s in rows -%}
+        | {{ s.station | title }} | {{ (s.distance_m / 1000) | round(1) }} km | {{ s.price_ppl }}{% if s.price_ppl == rows | map(attribute='price_ppl') | min %} ★{% endif %} |
+        {% endfor %}{% else %}No prices yet. Add Fuel Finder credentials in the Car Logbook settings.{% endif %}
+- title: Logbook
+  path: logbook
+  type: sections
+  icon: mdi:book-open-variant
+  max_columns: 2
+  sections:
+  - type: grid
+    column_span: 2
+    cards:
+    - type: heading
+      heading: Trends
+      icon: mdi:chart-line
+    - type: statistics-graph
+      title: Miles per day
+      entities:
+      - sensor.car_total_distance
+      stat_types:
+      - change
+      chart_type: bar
+      period: day
+      days_to_show: 30
+      grid_options:
+        columns: 12
+        rows: 4
+    - type: statistics-graph
+      title: Journeys per week
+      entities:
+      - sensor.car_total_journeys
+      stat_types:
+      - change
+      chart_type: bar
+      period: week
+      days_to_show: 84
+      grid_options:
+        columns: 12
+        rows: 4
+    - type: statistics-graph
+      title: Fuel cost per week (£)
+      entities:
+      - sensor.car_total_fuel_cost
+      stat_types:
+      - change
+      chart_type: bar
+      period: week
+      days_to_show: 84
+      grid_options:
+        columns: 12
+        rows: 4
+    - type: statistics-graph
+      title: Fill-up spend per month (£)
+      entities:
+      - sensor.car_total_fill_up_spend
+      stat_types:
+      - change
+      chart_type: bar
+      period: month
+      days_to_show: 365
+      grid_options:
+        columns: 12
+        rows: 4
+    - type: history-graph
+      title: Cheapest nearby price (p/L)
+      entities:
+      - entity: sensor.car_cheapest_nearby_fuel
+      hours_to_show: 168
+      grid_options:
+        columns: 12
+        rows: 4
+    - type: history-graph
+      title: Economy this month (mpg)
+      entities:
+      - entity: sensor.car_economy_this_month
+      hours_to_show: 720
+      grid_options:
+        columns: 12
+        rows: 4
+  - type: grid
+    cards:
+    - type: heading
+      heading: Recent journeys
+      icon: mdi:map-marker-path
+    - type: markdown
+      grid_options:
+        columns: full
+      content: |-
+        {% set rows = state_attr('sensor.car_report', 'journeys') or [] %}{% if not rows %}No journeys yet.{% endif %}{% for j in rows[:12] %}
+        **{{ as_timestamp(j.start) | timestamp_custom('%a %d %b, %H:%M') }}** — {{ j.distance_mi }} mi in {{ j.duration_min }} min
+
+        {{ j.start_place }} → {{ j.end_place }} · {{ j.litres }} L · £{{ '%.2f' | format(j.cost) }} · {{ j.purpose }}
+
+        ---
+        {% endfor %}
+  - type: grid
+    cards:
+    - type: heading
+      heading: Recent fill-ups
+      icon: mdi:gas-station
+    - type: tile
+      entity: sensor.car_last_fill_up_price
+      name: Last fill-up price
+      grid_options:
+        columns: 12
+    - type: markdown
+      grid_options:
+        columns: full
+      content: |-
+        {% set rows = state_attr('sensor.car_report', 'fillups') or [] %}{% if not rows %}No fill-ups yet.{% endif %}{% for f in rows[:8] %}
+        **{{ as_timestamp(f.time) | timestamp_custom('%a %d %b, %H:%M') }}** — {{ f.litres }} L for £{{ '%.2f' | format(f.cost) }}
+
+        {{ (f.station or f.place) | title }}{% if f.postcode %} ({{ f.postcode }}){% endif %} · {{ f.price_ppl }} p/L · {{ 'live price' if f.price_source == 'fuel_finder' else f.price_source }}
+
+        ---
+        {% endfor %}
+    - type: heading
+      heading: By month
+      icon: mdi:calendar-month
+    - type: markdown
+      grid_options:
+        columns: full
+      content: |-
+        {% set rows = state_attr('sensor.car_report', 'months') or [] %}| Month | Miles | Trips | Fuel | Cost | mpg | p/mile |
+        |---|---|---|---|---|---|---|
+        {% for m in rows -%}
+        | **{{ m.period }}** | {{ m.distance_mi }} | {{ m.journeys }} | {{ m.litres }} L | £{{ '%.2f' | format(m.cost) }} | {{ m.mpg or '-' }} | {{ m.pence_per_mile or '-' }} |
+        {% endfor %}
+- title: Car health
+  path: health
+  type: sections
+  icon: mdi:car-wrench
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Driving score
+      icon: mdi:leaf
+    - type: gauge
+      entity: sensor.my_car_eco_score_acceleration
+      name: Acceleration
+      min: 0
+      max: 100
+      needle: true
+      segments:
+      - from: 0
+        color: '#db4437'
+      - from: 60
+        color: '#ffa600'
+      - from: 85
+        color: '#43a047'
+      grid_options:
+        columns: 6
+        rows: 3
+    - type: gauge
+      entity: sensor.my_car_eco_score_constant
+      name: Constant speed
+      min: 0
+      max: 100
+      needle: true
+      segments:
+      - from: 0
+        color: '#db4437'
+      - from: 60
+        color: '#ffa600'
+      - from: 85
+        color: '#43a047'
+      grid_options:
+        columns: 6
+        rows: 3
+    - type: gauge
+      entity: sensor.my_car_eco_score_free_wheel
+      name: Free wheel
+      min: 0
+      max: 100
+      needle: true
+      segments:
+      - from: 0
+        color: '#db4437'
+      - from: 60
+        color: '#ffa600'
+      - from: 85
+        color: '#43a047'
+      grid_options:
+        columns: 6
+        rows: 3
+    - type: tile
+      entity: sensor.my_car_eco_score_bonus_range
+      name: Bonus range
+      grid_options:
+        columns: 12
+  - type: grid
+    cards:
+    - type: heading
+      heading: Warnings
+      icon: mdi:alert-circle-outline
+    - type: tile
+      entity: binary_sensor.my_car_tire_warning
+      name: Tyres
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: binary_sensor.my_car_low_brake_fluid_warning
+      name: Brake fluid
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: binary_sensor.my_car_low_coolant_level_warning
+      name: Coolant
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: binary_sensor.my_car_low_wash_water_warning
+      name: Wash water
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.my_car_oil_level
+      name: Oil level
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: binary_sensor.my_car_park_brake_status
+      name: Park brake
+      grid_options:
+        columns: 6
+  - type: grid
+    cards:
+    - type: heading
+      heading: Tyre pressures
+      icon: mdi:car-tire-alert
+    - type: tile
+      entity: sensor.my_car_tire_pressure_front_left
+      name: Front left
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.my_car_tire_pressure_front_right
+      name: Front right
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.my_car_tire_pressure_rear_left
+      name: Rear left
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.my_car_tire_pressure_rear_right
+      name: Rear right
+      grid_options:
+        columns: 6
+- title: Lease
+  path: lease
+  type: sections
+  icon: mdi:file-sign
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Lease status
+      icon: mdi:file-sign
+    - type: markdown
+      grid_options:
+        columns: full
+      content: >-
+        {% set v = states('sensor.car_lease_vs_target') | int(0) %}{% set p = states('sensor.car_lease_projected_over_allowance') | int(0) %}{% set c = states('sensor.car_lease_projected_excess_cost') | float(0) %}{% set e = states('date.car_lease_end') %}<ha-alert alert-type="{{ 'error' if p > 0 else 'success' }}">{% if v > 0 %}**{{ '{:,}'.format(v) }} mi over** target today{% else %}**{{ '{:,}'.format(-v) }} mi under** target today{% endif %}</ha-alert>
+
+        Projected **{{ '{:,}'.format(states('sensor.car_lease_projected_miles') | int(0)) }} mi** of **{{ '{:,}'.format(states('sensor.car_lease_total_allowance') | int(0)) }} mi** by {{ as_timestamp(e) | timestamp_custom('%d %b %Y') }}.
+        {% if p > 0 %}**{{ '{:,}'.format(p) }} mi over**, about **£{{ '{:,.2f}'.format(c) }}**.{% else %}**{{ '{:,}'.format(-p) }} mi spare**.{% endif %}
+        **{{ '{:,}'.format(states('sensor.car_lease_monthly_budget_remaining') | int(0)) }} mi/month** to stay on target.
+    - type: tile
+      entity: sensor.car_lease_miles_driven
+      name: Driven on lease
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_lease_allowance_to_date
+      name: Target to date
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_lease_vs_target
+      name: Over (+) / under (−)
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_lease_monthly_budget_remaining
+      name: Budget per month
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_lease_projected_miles
+      name: Projected at end
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_lease_projected_over_allowance
+      name: Projected over
+      grid_options:
+        columns: 6
+    - type: tile
+      entity: sensor.car_lease_projected_excess_cost
+      name: Projected excess cost
+      grid_options:
+        columns: 12
+  - type: grid
+    column_span: 2
+    cards:
+    - type: heading
+      heading: Mileage
+      icon: mdi:chart-bar
+    - type: custom:config-template-card
+      grid_options:
+        columns: 12
+      entities:
+      - sensor.car_lease_miles_driven
+      variables:
+        SPAN: "Math.round((new Date(states['sensor.car_lease_miles_driven'].attributes.end) - new Date(states['sensor.car_lease_miles_driven'].attributes.start)) / 864e5) + 'd'"
+        OFFSET: "(() => { const n = new Date(); const t = Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()); const x = Math.round((new Date(states['sensor.car_lease_miles_driven'].attributes.end) - t) / 864e5) - 1; return (x >= 0 ? '+' : '') + x + 'd'; })()"
+      card:
+        type: custom:apexcharts-card
+        graph_span: ${SPAN}
+        span:
+          end: day
+          offset: ${OFFSET}
+        update_interval: 1h
+        header:
+          show: true
+          title: Miles vs allowance trend
+          show_states: false
+        now:
+          show: true
+          label: Today
+        yaxis:
+        - min: 0
+          decimals: 0
+        apex_config:
+          chart:
+            height: 320
+          legend:
+            show: true
+          markers:
+            size: [0, 0, 0, 2]
+            strokeWidth: 0
+            fillOpacity: 1
+            hover:
+              sizeOffset: 1
+        series:
+        - entity: sensor.car_lease_total_allowance
+          name: Allowance trend
+          type: line
+          curve: straight
+          color: '#9e9e9e'
+          stroke_width: 2
+          stroke_dash: 6
+          extend_to: false
+          show:
+            in_header: false
+            legend_value: false
+          data_generator: |
+            const L = hass.states['sensor.car_lease_miles_driven'].attributes;
+            const d = x => { const p = x.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).getTime(); };
+            return [[d(L.start), 0], [d(L.end), parseFloat(hass.states['sensor.car_lease_total_allowance'].state) || 0]];
+        - entity: sensor.car_lease_miles_driven
+          name: Actual
+          type: area
+          curve: straight
+          color: '#1e88e5'
+          stroke_width: 3
+          opacity: 0.15
+          extend_to: false
+          show:
+            in_header: false
+            legend_value: false
+          data_generator: |
+            const L = hass.states['sensor.car_lease_miles_driven'].attributes;
+            const d = x => { const p = x.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).getTime(); };
+            const s = d(L.start);
+            const odo0 = parseFloat(L.start_odometer) || 0;
+            const id = L.odometer_entity;
+            const ts = v => typeof v === 'number' ? v : Date.parse(v);
+            return hass.callWS({type: 'recorder/statistics_during_period', start_time: new Date(s).toISOString(), period: 'day', statistic_ids: [id], types: ['state'], units: {distance: 'mi'}}).then(r => {
+              const pts = (r[id] || []).filter(p => ts(p.end) > s && p.state != null).map(p => [Math.min(ts(p.end), Date.now()), Math.round(p.state - odo0)]);
+              return [[s, 0]].concat(pts);
+            });
+        - entity: sensor.car_lease_projected_miles
+          name: Projection
+          type: line
+          curve: straight
+          color: '#fb8c00'
+          stroke_width: 2
+          stroke_dash: 3
+          extend_to: false
+          show:
+            in_header: false
+            legend_value: false
+          data_generator: |
+            const L = hass.states['sensor.car_lease_miles_driven'].attributes;
+            const d = x => { const p = x.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).getTime(); };
+            return [[Date.now(), parseFloat(hass.states['sensor.car_lease_miles_driven'].state) || 0], [d(L.end), parseFloat(hass.states['sensor.car_lease_projected_miles'].state) || 0]];
+        - entity: sensor.car_lease_miles_driven
+          name: Today
+          type: line
+          color: '#1e88e5'
+          extend_to: false
+          show:
+            in_header: false
+            legend_value: false
+            in_legend: false
+          data_generator: |
+            return [[Date.now(), parseFloat(hass.states['sensor.car_lease_miles_driven'].state) || 0]];
+    - type: custom:config-template-card
+      grid_options:
+        columns: 12
+      entities:
+      - sensor.car_lease_miles_driven
+      variables:
+        SPAN: "Math.round((new Date(states['sensor.car_lease_miles_driven'].attributes.end) - new Date(states['sensor.car_lease_miles_driven'].attributes.start)) / 864e5) + 'd'"
+        OFFSET: "(() => { const n = new Date(); const t = Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()); const x = Math.round((new Date(states['sensor.car_lease_miles_driven'].attributes.end) - t) / 864e5) - 1; return (x >= 0 ? '+' : '') + x + 'd'; })()"
+      card:
+        type: custom:apexcharts-card
+        graph_span: ${SPAN}
+        span:
+          end: day
+          offset: ${OFFSET}
+        update_interval: 1h
+        header:
+          show: true
+          title: Miles per month
+          show_states: false
+        now:
+          show: true
+          label: Today
+        yaxis:
+        - min: 0
+          decimals: 0
+        apex_config:
+          chart:
+            height: 280
+          legend:
+            show: false
+        series:
+        - entity: sensor.car_lease_miles_driven
+          name: Miles
+          type: column
+          color: '#1e88e5'
+          show:
+            in_header: false
+            datalabels: true
+          data_generator: |
+            const L = hass.states['sensor.car_lease_miles_driven'].attributes;
+            const p0 = L.start.split('-');
+            const m1 = new Date(+p0[0], +p0[1] - 1, 1).getTime();
+            const odo0 = parseFloat(L.start_odometer) || 0;
+            const id = L.odometer_entity;
+            const ts = v => typeof v === 'number' ? v : Date.parse(v);
+            return hass.callWS({type: 'recorder/statistics_during_period', start_time: new Date(m1).toISOString(), period: 'month', statistic_ids: [id], types: ['state', 'change'], units: {distance: 'mi'}}).then(r => {
+              const pts = r[id] || [];
+              const out = {};
+              out[m1] = 0;
+              // Miles from before recording began count towards month 1.
+              if (pts.length) out[m1] += Math.max(pts[0].state - (pts[0].change || 0) - odo0, 0);
+              pts.forEach(p => { const t = ts(p.start); out[t] = (out[t] || 0) + (p.change || 0); });
+              return Object.keys(out).map(k => [+k, Math.round(out[k])]).sort((a, b) => a[0] - b[0]);
+            });
+  - type: grid
+    cards:
+    - type: heading
+      heading: Lease settings
+      icon: mdi:cog
+    - type: entities
+      entities:
+      - entity: date.car_lease_start
+        name: Start date
+      - entity: date.car_lease_end
+        name: End date
+      - entity: number.car_lease_start_odometer
+        name: Odometer at start
+      - entity: number.car_lease_annual_allowance
+        name: Allowance per year
+    - type: heading
+      heading: Excess mileage charges
+      heading_style: subtitle
+    - type: entities
+      entities:
+      - entity: number.car_lease_excess_tier_1_rate
+        name: Rate up to limit
+      - entity: number.car_lease_excess_tier_1_limit
+        name: Tier 1 limit per year
+      - entity: number.car_lease_excess_tier_2_rate
+        name: Rate above limit

@@ -1,0 +1,13 @@
+{
+  "domain": "car_logbook",
+  "name": "Car Logbook",
+  "codeowners": [],
+  "config_flow": true,
+  "after_dependencies": ["logbook"],
+  "documentation": "https://github.com/IainMNorman/car-logbook",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/IainMNorman/car-logbook/issues",
+  "requirements": [],
+  "version": "0.2.0"
+}

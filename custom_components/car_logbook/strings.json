@@ -1,0 +1,268 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Car Logbook",
+        "description": "Pick the entities that describe your car: an ignition sensor (0 when off, above 1 when on), the odometer, fuel level in % and a device tracker. Optional: for real UK pump prices and the nearest five stations, register a free application at https://www.developer.fuel-finder.service.gov.uk/ (sign in with GOV.UK One Login) and paste the client ID and secret below. You can add them later under Configure. Example: for the Mercedes integration (mbapi2020) use sensor.<plate>_ignition_state, _odometer, _fuel_level and device_tracker.<plate>_device_tracker.",
+        "data": {
+          "name": "Car name",
+          "ignition_entity": "Ignition sensor",
+          "odometer_entity": "Odometer sensor",
+          "fuel_entity": "Fuel level sensor (%)",
+          "tracker_entity": "Device tracker",
+          "tank_litres": "Tank size (L)",
+          "fallback_price_ppl": "Fallback fuel price (p/L)",
+          "fuel_type": "Fuel type",
+          "ignition_on_above": "Ignition counts as on above",
+          "end_delay_seconds": "Journey ends after ignition off for (s)",
+          "fillup_threshold_pct": "Fill-up detected at fuel rise of (%)",
+          "station_radius_m": "Station search radius (m)",
+          "fuel_finder_client_id": "Fuel Finder client ID",
+          "fuel_finder_client_secret": "Fuel Finder client secret",
+          "lease_enabled": "Track a lease mileage allowance"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Fuel Finder rejected these credentials",
+      "cannot_connect": "Could not reach Fuel Finder",
+      "credentials_incomplete": "Enter both the client ID and the secret, or neither"
+    },
+    "abort": {
+      "already_configured": "This odometer is already tracked"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Car Logbook settings",
+        "data": {
+          "tank_litres": "Tank size (L)",
+          "fallback_price_ppl": "Fallback fuel price (p/L)",
+          "fuel_type": "Fuel type",
+          "ignition_on_above": "Ignition counts as on above",
+          "end_delay_seconds": "Journey ends after ignition off for (s)",
+          "fillup_threshold_pct": "Fill-up detected at fuel rise of (%)",
+          "station_radius_m": "Station search radius (m)",
+          "fuel_finder_client_id": "Fuel Finder client ID",
+          "fuel_finder_client_secret": "Fuel Finder client secret",
+          "lease_enabled": "Track a lease mileage allowance"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Fuel Finder rejected these credentials",
+      "cannot_connect": "Could not reach Fuel Finder",
+      "credentials_incomplete": "Enter both the client ID and the secret, or neither"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_journey_distance": {
+        "name": "Last journey distance"
+      },
+      "distance_week": {
+        "name": "Distance this week"
+      },
+      "distance_month": {
+        "name": "Distance this month"
+      },
+      "distance_year": {
+        "name": "Distance this year"
+      },
+      "business_distance_month": {
+        "name": "Business distance this month"
+      },
+      "journeys_month": {
+        "name": "Journeys this month"
+      },
+      "journeys_year": {
+        "name": "Journeys this year"
+      },
+      "fuel_month": {
+        "name": "Fuel used this month"
+      },
+      "cost_month": {
+        "name": "Fuel cost this month"
+      },
+      "cost_year": {
+        "name": "Fuel cost this year"
+      },
+      "mpg_month": {
+        "name": "Economy this month"
+      },
+      "pence_per_mile_month": {
+        "name": "Cost per mile this month"
+      },
+      "last_fillup_price": {
+        "name": "Last fill-up price"
+      },
+      "report": {
+        "name": "Report"
+      },
+      "nearby_cheapest": {
+        "name": "Cheapest nearby fuel"
+      },
+      "lease_total_allowance": {
+        "name": "Lease total allowance"
+      },
+      "lease_miles_driven": {
+        "name": "Lease miles driven"
+      },
+      "lease_allowance_to_date": {
+        "name": "Lease allowance to date"
+      },
+      "lease_vs_target": {
+        "name": "Lease vs target"
+      },
+      "lease_projected_miles": {
+        "name": "Lease projected miles"
+      },
+      "lease_projected_over": {
+        "name": "Lease projected over allowance"
+      },
+      "lease_projected_excess_cost": {
+        "name": "Lease projected excess cost"
+      },
+      "lease_monthly_budget": {
+        "name": "Lease monthly budget remaining"
+      }
+    },
+    "geo_location": {
+      "station_1": {
+        "name": "Fuel station 1"
+      },
+      "station_2": {
+        "name": "Fuel station 2"
+      },
+      "station_3": {
+        "name": "Fuel station 3"
+      },
+      "station_4": {
+        "name": "Fuel station 4"
+      },
+      "station_5": {
+        "name": "Fuel station 5"
+      }
+    },
+    "date": {
+      "lease_start": {
+        "name": "Lease start"
+      },
+      "lease_end": {
+        "name": "Lease end"
+      }
+    },
+    "number": {
+      "lease_start_odometer": {
+        "name": "Lease start odometer"
+      },
+      "lease_annual_allowance": {
+        "name": "Lease annual allowance"
+      },
+      "lease_tier1_rate": {
+        "name": "Lease excess tier 1 rate"
+      },
+      "lease_tier1_limit": {
+        "name": "Lease excess tier 1 limit"
+      },
+      "lease_tier2_rate": {
+        "name": "Lease excess tier 2 rate"
+      }
+    }
+  },
+  "services": {
+    "get_journeys": {
+      "name": "Get journeys",
+      "description": "Return the most recent journeys.",
+      "fields": {
+        "limit": {
+          "name": "Limit",
+          "description": "How many journeys."
+        },
+        "entry_id": {
+          "name": "Car",
+          "description": "Which car (default: first)."
+        }
+      }
+    },
+    "get_fillups": {
+      "name": "Get fill-ups",
+      "description": "Return the most recent fill-ups.",
+      "fields": {
+        "limit": {
+          "name": "Limit",
+          "description": "How many fill-ups."
+        },
+        "entry_id": {
+          "name": "Car",
+          "description": "Which car (default: first)."
+        }
+      }
+    },
+    "get_report": {
+      "name": "Get report",
+      "description": "Aggregate journeys and fuel by day, week, month or year.",
+      "fields": {
+        "period": {
+          "name": "Period",
+          "description": "Grouping period."
+        },
+        "entry_id": {
+          "name": "Car",
+          "description": "Which car (default: first)."
+        }
+      }
+    },
+    "set_purpose": {
+      "name": "Set journey purpose",
+      "description": "Tag a journey as private, business or commute.",
+      "fields": {
+        "journey_id": {
+          "name": "Journey ID",
+          "description": "ID from the journeys list."
+        },
+        "purpose": {
+          "name": "Purpose",
+          "description": "New purpose."
+        },
+        "entry_id": {
+          "name": "Car",
+          "description": "Which car (default: first)."
+        }
+      }
+    },
+    "delete_journey": {
+      "name": "Delete journey",
+      "description": "Remove a journey from the logbook.",
+      "fields": {
+        "journey_id": {
+          "name": "Journey ID",
+          "description": "ID to delete."
+        },
+        "entry_id": {
+          "name": "Car",
+          "description": "Which car (default: first)."
+        }
+      }
+    },
+    "correct_fillup_price": {
+      "name": "Correct fill-up price",
+      "description": "Replace a fill-up's price and recalculate its cost.",
+      "fields": {
+        "fillup_id": {
+          "name": "Fill-up ID",
+          "description": "ID of the fill-up."
+        },
+        "price_ppl": {
+          "name": "Price",
+          "description": "Price in pence per litre."
+        },
+        "entry_id": {
+          "name": "Car",
+          "description": "Which car (default: first)."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,296 @@
+"""Pure-Python logic for Car Logbook (no Home Assistant imports, fully unit-testable)."""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from datetime import date, datetime, tzinfo
+from typing import Any, Iterable
+
+KM_PER_MILE = 1.609344
+LITRES_PER_UK_GALLON = 4.54609
+
+
+def to_miles(value: float, unit: str | None) -> float:
+    """Convert a distance in `unit` (km or mi, default mi) to miles."""
+    if unit and unit.lower() in ("km", "kilometers", "kilometres"):
+        return value / KM_PER_MILE
+    return value
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    p = math.pi / 180
+    a = (
+        math.sin((lat2 - lat1) * p / 2) ** 2
+        + math.cos(lat1 * p) * math.cos(lat2 * p) * math.sin((lon2 - lon1) * p / 2) ** 2
+    )
+    return 12742 * math.asin(math.sqrt(a))
+
+
+def place_label(tracker_state: str | None, lat: float | None, lon: float | None) -> str:
+    """Zone name if the tracker is in a zone, else rounded coordinates."""
+    if tracker_state and tracker_state not in ("not_home", "unknown", "unavailable"):
+        return tracker_state.replace("_", " ").title()
+    if lat is None or lon is None:
+        return "Unknown"
+    return f"{lat:.4f}, {lon:.4f}"
+
+
+def fuel_used_litres(start_pct: float, end_pct: float, tank_litres: float) -> float:
+    """Litres burned between two fuel-level readings (never negative)."""
+    return round(max(start_pct - end_pct, 0.0) / 100 * tank_litres, 2)
+
+
+def detect_fillup(previous_pct: float | None, new_pct: float | None, threshold: float) -> float | None:
+    """Return the rise in fuel level (percentage points) if it counts as a fill-up."""
+    if previous_pct is None or new_pct is None:
+        return None
+    rise = new_pct - previous_pct
+    return rise if rise >= threshold else None
+
+
+def build_journey(start: dict[str, Any], end: dict[str, Any], *, tank_litres: float, price_ppl: float) -> dict[str, Any]:
+    """Build a stored journey record from start and end snapshots.
+
+    Snapshots hold: time (datetime), odometer_mi, fuel_pct, lat, lon, place.
+    """
+    distance = round(max(end["odometer_mi"] - start["odometer_mi"], 0.0), 1)
+    minutes = round((end["time"] - start["time"]).total_seconds() / 60)
+    litres = fuel_used_litres(start["fuel_pct"], end["fuel_pct"], tank_litres)
+    cost = round(litres * price_ppl / 100, 2)
+    return {
+        "id": start.get("id", ""),
+        "start": start["time"].isoformat(),
+        "end": end["time"].isoformat(),
+        "start_odometer": round(start["odometer_mi"], 1),
+        "end_odometer": round(end["odometer_mi"], 1),
+        "distance_mi": distance,
+        "duration_min": minutes,
+        "start_fuel_pct": start["fuel_pct"],
+        "end_fuel_pct": end["fuel_pct"],
+        "litres": litres,
+        "cost": cost,
+        "price_ppl": price_ppl,
+        "start_lat": start.get("lat"),
+        "start_lon": start.get("lon"),
+        "end_lat": end.get("lat"),
+        "end_lon": end.get("lon"),
+        "start_place": start.get("place", "Unknown"),
+        "end_place": end.get("place", "Unknown"),
+        "purpose": "private",
+    }
+
+
+def period_key(dt: datetime, period: str, tz: tzinfo) -> str:
+    local = dt.astimezone(tz)
+    if period == "year":
+        return f"{local.year}"
+    if period == "week":
+        iso = local.isocalendar()
+        return f"{iso[0]}-W{iso[1]:02d}"
+    if period == "day":
+        return local.strftime("%Y-%m-%d")
+    return local.strftime("%Y-%m")
+
+
+def aggregate(
+    journeys: Iterable[dict[str, Any]],
+    fillups: Iterable[dict[str, Any]],
+    period: str,
+    tz: tzinfo,
+) -> list[dict[str, Any]]:
+    """Group journeys and fill-ups by period; newest first."""
+    rows: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {
+            "journeys": 0, "distance_mi": 0.0, "duration_min": 0, "litres": 0.0, "cost": 0.0,
+            "business_mi": 0.0, "fillups": 0, "fillup_litres": 0.0, "fillup_cost": 0.0,
+            "longest_mi": 0.0,
+        }
+    )
+    for j in journeys:
+        r = rows[period_key(datetime.fromisoformat(j["start"]), period, tz)]
+        r["journeys"] += 1
+        r["distance_mi"] += j["distance_mi"]
+        r["duration_min"] += j["duration_min"]
+        r["litres"] += j["litres"]
+        r["cost"] += j["cost"]
+        r["longest_mi"] = max(r["longest_mi"], j["distance_mi"])
+        if j.get("purpose") == "business":
+            r["business_mi"] += j["distance_mi"]
+    for f in fillups:
+        r = rows[period_key(datetime.fromisoformat(f["time"]), period, tz)]
+        r["fillups"] += 1
+        r["fillup_litres"] += f.get("litres", 0) or 0
+        r["fillup_cost"] += f.get("cost", 0) or 0
+    out = []
+    for key in sorted(rows, reverse=True):
+        r = rows[key]
+        miles, litres = r["distance_mi"], r["litres"]
+        out.append(
+            {
+                "period": key,
+                "journeys": r["journeys"],
+                "distance_mi": round(miles, 1),
+                "duration_min": r["duration_min"],
+                "litres": round(litres, 2),
+                "cost": round(r["cost"], 2),
+                "business_mi": round(r["business_mi"], 1),
+                "longest_mi": round(r["longest_mi"], 1),
+                "mpg": mpg(miles, litres),
+                "pence_per_mile": round(r["cost"] / miles * 100, 1) if miles else None,
+                "fillups": r["fillups"],
+                "fillup_litres": round(r["fillup_litres"], 2),
+                "fillup_cost": round(r["fillup_cost"], 2),
+            }
+        )
+    return out
+
+
+def mpg(miles: float, litres: float) -> float | None:
+    """UK miles per imperial gallon, or None without data."""
+    if miles <= 0 or litres <= 0:
+        return None
+    return round(miles / (litres / LITRES_PER_UK_GALLON), 1)
+
+
+def nearest_station(
+    stations: Iterable[dict[str, Any]],
+    prices: Iterable[dict[str, Any]],
+    lat: float,
+    lon: float,
+    *,
+    radius_km: float = 0.4,
+    fuel_type: str = "E10",
+) -> dict[str, Any] | None:
+    """Closest open station within radius that has a price for fuel_type."""
+    by_node = {p["node_id"]: p for p in prices}
+    candidates = []
+    for s in stations:
+        loc = s.get("location") or {}
+        if loc.get("latitude") is None or loc.get("longitude") is None or s.get("permanent_closure"):
+            continue
+        d = haversine_km(lat, lon, loc["latitude"], loc["longitude"])
+        if d <= radius_km:
+            candidates.append((d, s))
+    for d, s in sorted(candidates, key=lambda c: c[0]):
+        p = by_node.get(s["node_id"])
+        price = next(
+            (x for x in (p or {}).get("fuel_prices", []) if x.get("fuel_type") == fuel_type),
+            None,
+        )
+        if price:
+            try:
+                ppl = float(price["price"])
+            except (TypeError, ValueError):
+                continue
+            return {
+                "station": s.get("trading_name"),
+                "brand": s.get("brand_name"),
+                "postcode": (s.get("location") or {}).get("postcode"),
+                "distance_m": round(d * 1000),
+                "price_ppl": ppl,
+                "price_updated": price.get("price_last_updated"),
+            }
+    return None
+
+
+def nearby_stations(
+    stations: Iterable[dict[str, Any]],
+    prices: Iterable[dict[str, Any]],
+    lat: float,
+    lon: float,
+    *,
+    fuel_type: str = "E10",
+    limit: int = 5,
+    max_km: float = 30.0,
+) -> list[dict[str, Any]]:
+    """Nearest open stations (closest first) that have a price for fuel_type."""
+    by_node = {p["node_id"]: p for p in prices}
+    found: list[dict[str, Any]] = []
+    for s in stations:
+        loc = s.get("location") or {}
+        if loc.get("latitude") is None or loc.get("longitude") is None or s.get("permanent_closure"):
+            continue
+        d = haversine_km(lat, lon, loc["latitude"], loc["longitude"])
+        if d > max_km:
+            continue
+        price = next(
+            (x for x in (by_node.get(s["node_id"]) or {}).get("fuel_prices", []) if x.get("fuel_type") == fuel_type),
+            None,
+        )
+        if not price:
+            continue
+        try:
+            ppl = float(price["price"])
+        except (TypeError, ValueError):
+            continue
+        found.append(
+            {
+                "station": s.get("trading_name"),
+                "brand": s.get("brand_name"),
+                "postcode": loc.get("postcode"),
+                "latitude": loc["latitude"],
+                "longitude": loc["longitude"],
+                "distance_m": round(d * 1000),
+                "price_ppl": ppl,
+                "price_updated": price.get("price_last_updated"),
+            }
+        )
+    found.sort(key=lambda r: r["distance_m"])
+    return found[:limit]
+
+
+def lease_months(start: date, end: date) -> int:
+    """Whole calendar months between two dates (the contract length)."""
+    return (end.year - start.year) * 12 + end.month - start.month
+
+
+def excess_cost(
+    excess_mi: float, months: int, annual_allowance: float, tier1_limit: float, tier1_ppm: float, tier2_ppm: float
+) -> float:
+    """Pounds owed for miles over the allowance.
+
+    Miles up to the tier 1 limit (a yearly figure, scaled to the lease length) cost the
+    tier 1 rate; anything beyond costs the tier 2 rate.
+    """
+    excess = max(excess_mi, 0.0)
+    band = max(tier1_limit - annual_allowance, 0.0) * months / 12
+    pence = min(excess, band) * tier1_ppm + max(excess - band, 0.0) * tier2_ppm
+    return round(pence / 100, 2)
+
+
+def lease_summary(
+    *,
+    start: date,
+    end: date,
+    start_odometer: float,
+    odometer: float | None,
+    annual_allowance: float,
+    tier1_limit: float,
+    tier1_ppm: float,
+    tier2_ppm: float,
+    today: date,
+) -> dict[str, float] | None:
+    """Progress against a lease mileage allowance, or None if it can't be worked out."""
+    total_days = (end - start).days
+    if odometer is None or total_days <= 0:
+        return None
+    months = lease_months(start, end)
+    total = annual_allowance * months / 12
+    elapsed = min(max((today - start).days, 0), total_days)
+    driven = max(odometer - start_odometer, 0.0)
+    to_date = total * elapsed / total_days
+    projected = driven / elapsed * total_days if elapsed > 0 else 0.0
+    days_left = (end - today).days
+    remaining = max(total - driven, 0.0)
+    return {
+        "total_allowance": round(total),
+        "miles_driven": round(driven),
+        "allowance_to_date": round(to_date),
+        "vs_target": round(driven - to_date),
+        "projected_miles": round(projected),
+        "projected_over": round(projected - total),
+        "projected_excess_cost": excess_cost(
+            projected - total, months, annual_allowance, tier1_limit, tier1_ppm, tier2_ppm
+        ),
+        "monthly_budget": round(remaining / days_left * 30.44) if days_left > 0 else 0,
+    }

@@ -1,0 +1,98 @@
+"""Car Logbook: automatic journey, fill-up and fuel-cost logging."""
+from __future__ import annotations
+
+import voluptuous as vol
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+
+from .const import DOMAIN, PURPOSES
+from .tracker import CarLogbook
+
+PLATFORMS = ["sensor", "geo_location"]
+LEASE_PLATFORMS = ["date", "number"]
+
+type CarLogbookConfigEntry = ConfigEntry[CarLogbook]
+
+ENTRY_FIELD = {vol.Optional("entry_id"): cv.string}
+
+
+def _logbook(hass: HomeAssistant, call: ServiceCall) -> CarLogbook:
+    entries = [e for e in hass.config_entries.async_entries(DOMAIN) if hasattr(e, "runtime_data")]
+    wanted = call.data.get("entry_id")
+    for entry in entries:
+        if wanted in (None, entry.entry_id):
+            return entry.runtime_data
+    raise ServiceValidationError("No matching Car Logbook entry")
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    async def get_journeys(call: ServiceCall) -> dict:
+        return {"journeys": _logbook(hass, call).recent_journeys(call.data["limit"])}
+
+    async def get_fillups(call: ServiceCall) -> dict:
+        return {"fillups": list(reversed(_logbook(hass, call).fillups[-call.data["limit"]:]))}
+
+    async def get_report(call: ServiceCall) -> dict:
+        return {"report": _logbook(hass, call).report(call.data["period"])}
+
+    async def set_purpose(call: ServiceCall) -> None:
+        if not await _logbook(hass, call).async_set_purpose(call.data["journey_id"], call.data["purpose"]):
+            raise ServiceValidationError("Journey not found")
+
+    async def delete_journey(call: ServiceCall) -> None:
+        if not await _logbook(hass, call).async_delete_journey(call.data["journey_id"]):
+            raise ServiceValidationError("Journey not found")
+
+    async def correct_fillup_price(call: ServiceCall) -> None:
+        if not await _logbook(hass, call).async_correct_fillup_price(call.data["fillup_id"], call.data["price_ppl"]):
+            raise ServiceValidationError("Fill-up not found")
+
+    hass.services.async_register(
+        DOMAIN, "get_journeys", get_journeys,
+        vol.Schema({**ENTRY_FIELD, vol.Optional("limit", default=25): vol.All(int, vol.Range(min=1, max=1000))}),
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN, "get_fillups", get_fillups,
+        vol.Schema({**ENTRY_FIELD, vol.Optional("limit", default=25): vol.All(int, vol.Range(min=1, max=1000))}),
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN, "get_report", get_report,
+        vol.Schema({**ENTRY_FIELD, vol.Optional("period", default="month"): vol.In(["day", "week", "month", "year"])}),
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN, "set_purpose", set_purpose,
+        vol.Schema({**ENTRY_FIELD, vol.Required("journey_id"): cv.string, vol.Required("purpose"): vol.In(PURPOSES)}),
+    )
+    hass.services.async_register(
+        DOMAIN, "delete_journey", delete_journey,
+        vol.Schema({**ENTRY_FIELD, vol.Required("journey_id"): cv.string}),
+    )
+    hass.services.async_register(
+        DOMAIN, "correct_fillup_price", correct_fillup_price,
+        vol.Schema({**ENTRY_FIELD, vol.Required("fillup_id"): cv.string, vol.Required("price_ppl"): vol.Coerce(float)}),
+    )
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: CarLogbookConfigEntry) -> bool:
+    logbook = CarLogbook(hass, entry)
+    await logbook.async_start()
+    entry.runtime_data = logbook
+    logbook.platforms = PLATFORMS + (LEASE_PLATFORMS if logbook.lease_enabled else [])
+    await hass.config_entries.async_forward_entry_setups(entry, logbook.platforms)
+    entry.async_on_unload(entry.add_update_listener(_reload))
+    entry.async_on_unload(logbook.async_stop)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: CarLogbookConfigEntry) -> bool:
+    return await hass.config_entries.async_unload_platforms(entry, entry.runtime_data.platforms)
+
+
+async def _reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)

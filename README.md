@@ -1,0 +1,173 @@
+# Car Logbook
+
+A Home Assistant custom integration that logs every journey automatically and reports on them by day, week, month and year. It also tracks fuel use and cost, detects fill-ups, and can show the five nearest petrol stations with live UK prices on a map.
+
+It works with any car that gives Home Assistant four things: an **ignition sensor**, an **odometer**, a **fuel level (%)** and a **device tracker**. It was built and tested against the Mercedes-Benz integration, [MercedesME 2020 (`mbapi2020`)](https://github.com/ReneNulschDE/mbapi2020), which is used throughout as the worked example. You do not need that integration. Any source of those four entities will do.
+
+> **Status:** early, unofficial and tested on one car. Check the [assumptions](#assumptions-to-check) before trusting the numbers.
+
+## What it does
+
+- **Journeys:** starts when the ignition turns on and ends once it has been off for a delay (default 60 s). It waits up to 5 minutes for a late odometer update, then records start and end time, distance, duration, fuel used, estimated cost, start and end place (zone name, otherwise coordinates) and a purpose tag (private, business or commute).
+- **Fill-ups:** a rise in fuel level of 5 points or more counts as a fill-up, whether the car is parked or it happens in the first minutes after you start it. The place is the car's position at that moment.
+- **Real pump prices (optional):** with free UK Government **Fuel Finder** credentials, a fill-up is priced at the nearest station's published price instead of your fallback price.
+- **Nearest five stations (optional):** five map points and a cheapest-price sensor, refreshed as the car moves.
+- **Reports:** sensors for week, month and year distance, journeys, fuel, cost, economy (UK mpg) and cost per mile, plus a report sensor that feeds dashboard tables.
+- **Lease mileage (optional):** progress against a lease allowance, a projection to the end date and the projected excess-mileage charge, with two charge rates.
+- **Storage:** everything is kept in Home Assistant's own storage. There is no cloud service and no account other than the optional Fuel Finder one.
+
+## Requirements
+
+- Home Assistant 2025.1 or newer.
+- The four entities above. If your car only reports km, that is fine: distances are converted to miles.
+- Optional: a free Fuel Finder account (UK only).
+
+## Install
+
+1. Copy `custom_components/car_logbook` into your Home Assistant `config/custom_components/` folder, or add this repository to HACS (or the HA Marketplace) as a custom repository and install it.
+2. **Restart Home Assistant.**
+3. Go to **Settings > Devices & services > Add integration > Car Logbook**.
+4. Fill in the form (below), then submit.
+
+### The setup form
+
+| Field | What to enter |
+|---|---|
+| Car name | Becomes the entity prefix: `Car` gives `sensor.car_distance_this_month`. |
+| Ignition sensor | A sensor that reads `0` when the car is off and above `1` when on. |
+| Odometer sensor | Total distance. Miles or km. |
+| Fuel level sensor | Fuel as a percentage (0 to 100). |
+| Device tracker | The car's GPS tracker. Used for start and end places, fill-up locations and the map. |
+| Tank size | Litres. Fuel used is worked out as the fuel-level drop times this, so it must be right. |
+| Fallback fuel price | Pence per litre, used when no real price is available. |
+| Fuel type | E10, E5, B7_STANDARD, B7_PREMIUM, B10 or HVO. Used for price lookups. |
+| Ignition counts as on above | Default `1`. See below. |
+| Journey ends after ignition off for | Seconds, default 60. |
+| Fill-up detected at fuel rise of | Percentage points, default 5. |
+| Station search radius | Metres for pricing a fill-up, default 400. |
+| Track a lease mileage allowance | Optional. Adds the lease entities below. |
+| Fuel Finder client ID / secret | Optional. See the next section. |
+
+You can change everything except the four entities later under **Configure**.
+
+### Example: the Mercedes integration (`mbapi2020`)
+
+If you already run [MercedesME 2020](https://github.com/ReneNulschDE/mbapi2020), its entities for a car with plate `AB12CDE` look like this. Yours will be named after your own car.
+
+| Car Logbook field | Mercedes entity |
+|---|---|
+| Ignition sensor | `sensor.ab12cde_ignition_state` |
+| Odometer sensor | `sensor.ab12cde_odometer` |
+| Fuel level sensor | `sensor.ab12cde_fuel_level` |
+| Device tracker | `device_tracker.ab12cde_device_tracker` |
+
+That integration is unofficial and community-made, so decide for yourself whether you trust it. It also provides the lock, preclimate and other controls used in the example dashboard. Car Logbook only reads the four entities above and does not send any commands to the car.
+
+## Fuel Finder: getting real prices
+
+Fuel Finder is the UK Government's open fuel price service. It is free but needs a developer account.
+
+1. Go to the Fuel Finder developer portal at <https://www.developer.fuel-finder.service.gov.uk/> and sign in with GOV.UK One Login.
+2. Create an **application**. Any name works (for example "Home Assistant"). It is for personal use.
+3. Copy the **client ID** and **client secret** it gives you.
+4. In Home Assistant, open **Settings > Devices & services > Car Logbook > Configure**, paste both in, and submit. They are checked against the service when you save: wrong credentials show an error.
+5. Wait a few minutes. The first lookup downloads the national station and price lists, so the nearest-station entities appear empty at first.
+
+What you get:
+
+- Fill-ups priced at the nearest open station within your search radius.
+- Five `geo_location.<car>_fuel_station_1` to `_5` entities (nearest first, with price, brand and postcode as attributes) and `sensor.<car>_cheapest_nearby_fuel`.
+
+Notes:
+
+- Stations are cached for 24 hours and prices for 15 minutes, and requests stay inside the service's limit of 100 per minute.
+- Fuel Finder only publishes the **current** price, so a fill-up uses the latest published price, which can lag the pump a little. Fix a wrong one with `car_logbook.correct_fillup_price`.
+- Treat the secret like a password. It is stored in Home Assistant's config, not in this repository.
+- Without credentials everything else still works, using your fallback price, and the map entities are not created.
+
+## Dashboard
+
+[`dashboard/car_logbook_dashboard.yaml`](dashboard/car_logbook_dashboard.yaml) is an **example**, not part of the integration. Home Assistant integrations cannot install a dashboard for you.
+
+1. Settings > Dashboards > Add dashboard > New dashboard from scratch.
+2. Open it, then three dots > Edit dashboard > three dots > Raw configuration editor.
+3. Paste the file.
+4. Find and replace the entity ids as described in the header comment of the file:
+   - `sensor.car_*` should match your car's name. If another sensor already used a name, HA adds a `_2` suffix to the new one.
+   - The `my_car` entities are examples from the Mercedes integration. Replace them with your own car's entities, or delete those cards.
+
+It has Overview (status, controls, this month, last journey, nearest-five fuel map), Logbook, Car health and Lease pages.
+
+The Lease page needs lease tracking switched on and two cards from HACS: [apexcharts-card](https://github.com/RomRider/apexcharts-card) and [config-template-card](https://github.com/iantrich/config-template-card). Its charts span the lease start to end dates. Miles driven before Home Assistant started recording the odometer are counted in the first month.
+
+## Entities
+
+Sensors, named after your car (for example `Car`): last journey distance, distance this week, month and year, business distance this month, journeys this month and year, fuel used this month, fuel cost this month and year, economy (mpg) this month, cost per mile this month, last fill-up price, a report sensor and cheapest nearby fuel. The last journey, last fill-up and report sensors carry the full details as attributes.
+
+### Lease
+
+With lease tracking on, the car also gets:
+
+| Entity | What it is |
+|---|---|
+| `date.car_lease_start`, `date.car_lease_end` | Lease dates. Default: the day lease tracking was switched on, and three years later. |
+| `number.car_lease_start_odometer` | Odometer at the start of the lease. Default: the reading when lease tracking was switched on. |
+| `number.car_lease_annual_allowance` | Miles per year. Default 15,000. |
+| `number.car_lease_excess_tier_1_rate` | Pence per excess mile up to the tier 1 limit. Default 12. |
+| `number.car_lease_excess_tier_1_limit` | Miles per year up to which the tier 1 rate applies. Default 18,000. |
+| `number.car_lease_excess_tier_2_rate` | Pence per excess mile above the tier 1 limit. Default 24. |
+| `sensor.car_lease_total_allowance` | Allowance per year × lease months ÷ 12. |
+| `sensor.car_lease_miles_driven` | Odometer minus the start odometer. |
+| `sensor.car_lease_allowance_to_date` | The allowance spread evenly by day across the lease. |
+| `sensor.car_lease_vs_target` | Miles driven minus allowance to date. Positive means over. |
+| `sensor.car_lease_projected_miles` | Average miles per day so far, continued to the end date. |
+| `sensor.car_lease_projected_over_allowance` | Projected miles minus total allowance. |
+| `sensor.car_lease_projected_excess_cost` | Excess miles up to (tier 1 limit − allowance) × years at the tier 1 rate, the rest at the tier 2 rate. |
+| `sensor.car_lease_monthly_budget_remaining` | Miles per month left to stay within the allowance. |
+
+Distances are shown in miles on purpose (no device class, so HA does not convert them to km).
+
+## Services
+
+| Service | Purpose |
+|---|---|
+| `car_logbook.get_journeys` | Return recent journeys (response data). |
+| `car_logbook.get_fillups` | Return recent fill-ups (response data). |
+| `car_logbook.get_report` | Day, week, month or year totals (response data). |
+| `car_logbook.set_purpose` | Tag a journey private, business or commute. |
+| `car_logbook.delete_journey` | Remove a journey. |
+| `car_logbook.correct_fillup_price` | Set a fill-up's price and recalculate its cost. |
+
+All take an optional `entry_id` if you track more than one car. The get services are a simple way to export your data as JSON.
+
+## Events
+
+`car_logbook_journey_recorded` and `car_logbook_fillup_recorded` fire with the full record, for notifications or other automations.
+
+## Where your data lives
+
+In Home Assistant's `.storage` folder:
+
+- `car_logbook_<entry_id>`: your journeys, fill-ups and state. This is your logbook.
+- `car_logbook_stations`: a disposable cache of the Fuel Finder station list.
+
+Both are included in Home Assistant backups. There is no other copy, so make sure automatic backups are on. Nothing is sent anywhere except requests to Fuel Finder, and only if you add credentials.
+
+## Assumptions to check
+
+- **Ignition:** the sensor reads 0 when off and above 1 when on (configurable). This was not confirmed against a real drive on the author's car. Take a short test drive and check that a journey appears.
+- **Late data:** some cloud-based car integrations push data late, so the logbook waits up to 5 minutes for the odometer. If a trip is missing, check that the ignition entity actually changed.
+- **Fuel used:** worked out from the fuel-level percentage and tank size, so resolution is about 0.5 L on short trips.
+- **Cost:** a journey is costed at your last fill-up price, or the fallback price if there is none.
+
+## Development
+
+```bash
+python -m unittest discover tests          # pure logic tests, no Home Assistant needed
+pip install pytest-homeassistant-custom-component
+pytest                                     # includes the Home Assistant integration tests
+```
+
+## Licence
+
+None chosen yet.
