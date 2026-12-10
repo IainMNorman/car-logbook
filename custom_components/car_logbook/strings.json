@@ -3,7 +3,14 @@
     "step": {
       "user": {
         "title": "Car Logbook",
-        "description": "Pick the entities that describe your car: an ignition sensor (0 when off, above 1 when on), the odometer, fuel level in % and a device tracker. Optional: for real UK pump prices and the nearest five stations, register a free application at https://www.developer.fuel-finder.service.gov.uk/ (sign in with GOV.UK One Login) and paste the client ID and secret below. You can add them later under Configure. Example: for the Mercedes integration (mbapi2020) use sensor.<plate>_ignition_state, _odometer, _fuel_level and device_tracker.<plate>_device_tracker.",
+        "description": "Pick your car from the MercedesME 2020 integration. Its ignition, odometer, fuel level and tracker are filled in for you.",
+        "data": {
+          "car": "Car"
+        }
+      },
+      "details": {
+        "title": "Car Logbook",
+        "description": "Check the entities that describe your car: an ignition sensor (0 when off, above 1 when on), the odometer, fuel level in % and a device tracker. Optional: for real UK pump prices and the nearest five stations, register a free application at https://www.developer.fuel-finder.service.gov.uk/ (sign in with GOV.UK One Login) and paste the client ID and secret below. You can add them later under Configure.",
         "data": {
           "name": "Car name",
           "ignition_entity": "Ignition sensor",

@@ -35,6 +35,7 @@ from .const import (
     DOMAIN,
     FUEL_TYPES,
 )
+from . import mercedes
 from .fuel_finder import FuelFinderAuthError, FuelFinderClient, FuelFinderError
 
 
@@ -83,10 +84,38 @@ async def _check_credentials(hass, user_input: dict[str, Any]) -> dict[str, str]
     return {}
 
 
+MANUAL = "manual"
+
+
 class CarLogbookConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
+    def __init__(self) -> None:
+        self._prefill: dict[str, Any] = {}
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        found = mercedes.cars(self.hass)
+        if not found:
+            return await self.async_step_details()
+        if user_input is not None:
+            if user_input["car"] != MANUAL:
+                self._prefill = {
+                    **mercedes.sources(self.hass, user_input["car"]),
+                    CONF_NAME: found[user_input["car"]].split(" (")[0],
+                }
+            return await self.async_step_details()
+        options = [selector.SelectOptionDict(value=k, label=v) for k, v in found.items()]
+        options.append(selector.SelectOptionDict(value=MANUAL, label="Not a Mercedes: pick entities by hand"))
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema({
+                vol.Required("car", default=next(iter(found))): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.LIST)
+                ),
+            }),
+        )
+
+    async def async_step_details(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             await self.async_set_unique_id(user_input[CONF_ODOMETER])
@@ -94,7 +123,7 @@ class CarLogbookConfigFlow(ConfigFlow, domain=DOMAIN):
             errors = await _check_credentials(self.hass, user_input)
             if not errors:
                 return self.async_create_entry(title=user_input[CONF_NAME], data=user_input)
-        defaults = user_input or {}
+        defaults = user_input or self._prefill
 
         def required(key: str) -> vol.Required:
             return vol.Required(key, default=defaults[key]) if defaults.get(key) else vol.Required(key)
@@ -110,7 +139,7 @@ class CarLogbookConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
             **_settings_schema(defaults),
         }
-        return self.async_show_form(step_id="user", data_schema=vol.Schema(schema), errors=errors)
+        return self.async_show_form(step_id="details", data_schema=vol.Schema(schema), errors=errors)
 
     @staticmethod
     @callback

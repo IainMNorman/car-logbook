@@ -13,9 +13,9 @@
 #                                     credentials configured).
 #   device_tracker.my_car, lock.my_car_lock, button.my_car_*, sensor.my_car_*,
 #   binary_sensor.my_car_*
-#                                     EXAMPLES from the Mercedes integration (mbapi2020).
-#                                     Replace with your own car's entities, or delete those
-#                                     cards. They are not part of Car Logbook.
+#                                     Your Mercedes's own entities from MercedesME 2020
+#                                     (mbapi2020). car_logbook.describe fills these in for
+#                                     you. Other makes: replace or delete those cards.
 #
 # Lease view: needs "Track a lease mileage allowance" switched on in the integration's
 # settings, plus apexcharts-card and config-template-card installed from HACS.

@@ -2,7 +2,7 @@
 
 A Home Assistant custom integration that logs every journey automatically and reports on them by day, week, month and year. It also tracks fuel use and cost, detects fill-ups, and can show the five nearest petrol stations with live UK prices on a map.
 
-It works with any car that gives Home Assistant four things: an **ignition sensor**, an **odometer**, a **fuel level (%)** and a **device tracker**. It was built and tested against the Mercedes-Benz integration, [MercedesME 2020 (`mbapi2020`)](https://github.com/ReneNulschDE/mbapi2020), which is used throughout as the worked example. You do not need that integration. Any source of those four entities will do.
+It is built for Mercedes-Benz cars connected through [MercedesME 2020 (`mbapi2020`)](https://github.com/ReneNulschDE/mbapi2020): pick your car during setup and everything, dashboard included, is wired up for you. Other cars work too if Home Assistant has four things for them: an **ignition sensor**, an **odometer**, a **fuel level (%)** and a **device tracker**. You choose those by hand, and the dashboard leaves out the Mercedes-only cards.
 
 > **Status:** early, unofficial and tested on one car. Check the [assumptions](#assumptions-to-check) before trusting the numbers.
 
@@ -19,29 +19,27 @@ It works with any car that gives Home Assistant four things: an **ignition senso
 ## Requirements
 
 - Home Assistant 2025.1 or newer.
-- The four entities above. If your car only reports km, that is fine: distances are converted to miles.
+- [MercedesME 2020](https://github.com/ReneNulschDE/mbapi2020) with your car added. For another make: any integration that gives the four entities above. Distances in km are fine; they are converted to miles.
 - Optional: a free Fuel Finder account (UK only).
 
 ## Install
 
 All of these install from **HACS** (called the **Marketplace** in Home Assistant 2026.11 and later). If you don't have it yet, follow the [HACS install guide](https://hacs.xyz/docs/use/).
 
-### 1. Your car's integration (Mercedes example)
-
-Car Logbook reads four entities from whatever integration connects your car. For a Mercedes-Benz:
+### 1. MercedesME 2020
 
 1. HACS > search **MercedesME 2020** ([ReneNulschDE/mbapi2020](https://github.com/ReneNulschDE/mbapi2020)) > Download.
 2. Restart Home Assistant.
 3. Settings > Devices & services > Add integration > **MercedesME 2020**, and sign in with your Mercedes me account.
 
-Other makes: use your car's own integration. You need an ignition (or "engine on") sensor, an odometer, a fuel level in % and a device tracker.
+Other makes: set up your car's own integration instead. You need an ignition (or "engine on") sensor, an odometer, a fuel level in % and a device tracker.
 
 ### 2. Car Logbook
 
 1. HACS > three dots > **Custom repositories** > add `https://github.com/IainMNorman/car-logbook` as type **Integration**.
 2. Search **Car Logbook** > Download.
 3. Restart Home Assistant.
-4. Settings > Devices & services > Add integration > **Car Logbook**, and fill in the form (below).
+4. Settings > Devices & services > Add integration > **Car Logbook**. Pick your Mercedes from the list (or **Not a Mercedes** to choose entities by hand), check the form (below) and submit.
 5. To track a lease allowance, open Car Logbook > **Configure** and switch on **Track a lease mileage allowance**. Then set the lease dates, starting odometer, allowance and charge rates on the car's device page.
 
 Manual install also works: copy `custom_components/car_logbook` into `config/custom_components/` and restart.
@@ -78,18 +76,17 @@ HACS > search and download **apexcharts-card** and **config-template-card**, the
 
 You can change everything except the four entities later under **Configure**.
 
-### Example: the Mercedes integration (`mbapi2020`)
+### What picking a Mercedes fills in
 
-If you already run [MercedesME 2020](https://github.com/ReneNulschDE/mbapi2020), its entities for a car with plate `AB12CDE` look like this. Yours will be named after your own car.
-
-| Car Logbook field | Mercedes entity |
+| Car Logbook field | Mercedes entity (car with plate `AB12CDE`) |
 |---|---|
+| Car name | `AB12CDE` |
 | Ignition sensor | `sensor.ab12cde_ignition_state` |
 | Odometer sensor | `sensor.ab12cde_odometer` |
 | Fuel level sensor | `sensor.ab12cde_fuel_level` |
 | Device tracker | `device_tracker.ab12cde_device_tracker` |
 
-That integration is unofficial and community-made, so decide for yourself whether you trust it. It also provides the lock, preclimate and other controls used in the example dashboard. Car Logbook only reads the four entities above and does not send any commands to the car.
+MercedesME 2020 is unofficial and community-made, so decide for yourself whether you trust it. Car Logbook only reads from it and never sends commands to the car; the dashboard's lock and preclimate buttons are MercedesME 2020's own.
 
 ## Fuel Finder: getting real prices
 
@@ -115,7 +112,7 @@ Notes:
 
 ## Dashboard
 
-The quickest way is through an assistant with HA-MCP (above): it calls `car_logbook.describe` and creates the dashboard with your entity ids filled in. You can also call that action yourself under Developer tools > Actions and copy the `dashboard` part of the response.
+The quickest way is through an assistant with HA-MCP (above): it calls `car_logbook.describe` and creates the dashboard with your entity ids filled in, including your Mercedes's lock, preclimate, tyre, warning and eco score cards. For other makes those cards are left out. You can also call that action yourself under Developer tools > Actions and copy the `dashboard` part of the response.
 
 To paste it by hand instead, use [`custom_components/car_logbook/dashboard.yaml`](custom_components/car_logbook/dashboard.yaml):
 
@@ -124,7 +121,7 @@ To paste it by hand instead, use [`custom_components/car_logbook/dashboard.yaml`
 3. Paste the file.
 4. Find and replace the entity ids as described in the header comment of the file:
    - `sensor.car_*` should match your car's name. If another sensor already used a name, HA adds a `_2` suffix to the new one.
-   - The `my_car` entities are examples from the Mercedes integration. Replace them with your own car's entities, or delete those cards.
+   - The `my_car` entities stand for your Mercedes's own entities (lock, preclimate, range, tyres, warnings, eco score). Replace them with yours, or delete those cards for another make.
 
 It has Overview (status, controls, this month, last journey, nearest-five fuel map), Logbook, Car health and Lease pages.
 

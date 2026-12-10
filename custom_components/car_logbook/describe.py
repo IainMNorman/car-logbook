@@ -1,6 +1,7 @@
 """Self-description for agents and tools: what the entities mean and a ready dashboard."""
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 from typing import Any
@@ -10,10 +11,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
+from . import mercedes
 from .const import CONF_FUEL, CONF_ODOMETER, CONF_TRACKER, DOMAIN
 from .tracker import CarLogbook
 
 DASHBOARD_FILE = pathlib.Path(__file__).parent / "dashboard.yaml"
+PLACEHOLDER = re.compile(r"\b[a-z_]+\.my_car\w*")
 TEMPLATE_ID = re.compile(r"\b(?:sensor|date|number|geo_location)\.car_[a-z0-9_]+\b")
 
 GUIDE = """\
@@ -54,8 +57,9 @@ lease_start_odometer, lease_annual_allowance, lease_tier1_rate (p/mi), lease_tie
 ## Dashboard
 `dashboard` is a complete Lovelace config with this install's entity ids filled in. Create
 a new storage dashboard and save it as its config. Then:
-- Cards using entities named `*.my_car_*` are examples from the Mercedes integration
-  (mbapi2020). Replace them with the user's own car entities or delete those cards.
+- For a Mercedes from the MercedesME 2020 integration (mbapi2020) the car's own cards
+  (lock, preclimate, range, tyres, warnings, eco score) are filled in. For other cars,
+  and for any entity a Mercedes lacks, those cards are left out; add the car's own.
 - The Lease view (present only with lease tracking on) needs the HACS frontend cards
   apexcharts-card and config-template-card.
 - Do not add explanatory text cards; the user knows what the dashboard shows.
@@ -86,6 +90,26 @@ def _load_dashboard() -> str:
     return DASHBOARD_FILE.read_text(encoding="utf-8")
 
 
+def _unresolved(node: Any) -> bool:
+    return bool(PLACEHOLDER.search(json.dumps(node)))
+
+
+def _prune(dashboard: dict) -> dict:
+    """Drop cards still pointing at example entities, and sections left with only a heading."""
+    for view in dashboard["views"]:
+        sections = []
+        for section in view.get("sections", []):
+            cards = [c for c in section.get("cards", []) if not _unresolved(c)]
+            if any(c.get("type") != "heading" for c in cards):
+                # A heading directly followed by another heading (or the end) has lost its cards.
+                kept = [c for i, c in enumerate(cards) if c.get("type") != "heading" or (
+                    i + 1 < len(cards) and cards[i + 1].get("type") != "heading")]
+                sections.append({**section, "cards": kept})
+        view["sections"] = sections
+    dashboard["views"] = [v for v in dashboard["views"] if v.get("sections")]
+    return dashboard
+
+
 async def async_describe(hass: HomeAssistant, logbook: CarLogbook) -> dict[str, Any]:
     keys, template = _entity_map(hass, logbook)
     cfg = {**logbook.entry.data, **logbook.entry.options}
@@ -94,11 +118,12 @@ async def async_describe(hass: HomeAssistant, logbook: CarLogbook) -> dict[str, 
         "sensor.my_car_fuel_level": cfg[CONF_FUEL],
         "device_tracker.my_car": cfg[CONF_TRACKER],
     }
+    mb_device = mercedes.device_for(hass, cfg[CONF_ODOMETER])
+    car = {**mercedes.dashboard_ids(hass, mb_device), **car}
     raw = await hass.async_add_executor_job(_load_dashboard)
     raw = TEMPLATE_ID.sub(lambda m: template.get(m.group(0), m.group(0)), raw)
-    for example, actual in car.items():
-        raw = re.sub(rf"\b{re.escape(example)}\b(?!_)", actual, raw)
-    dashboard = yaml.safe_load(raw)
+    raw = PLACEHOLDER.sub(lambda m: car.get(m.group(0), m.group(0)), raw)
+    dashboard = _prune(yaml.safe_load(raw))
     if not logbook.lease_enabled:
         dashboard["views"] = [v for v in dashboard["views"] if v.get("path") != "lease"]
     return {
@@ -111,6 +136,7 @@ async def async_describe(hass: HomeAssistant, logbook: CarLogbook) -> dict[str, 
             "fuel": cfg[CONF_FUEL],
             "tracker": cfg[CONF_TRACKER],
         },
+        "mercedes": mb_device is not None,
         "lease_enabled": logbook.lease_enabled,
         "fuel_finder": logbook.client is not None,
         "entities": dict(sorted(keys.items())),

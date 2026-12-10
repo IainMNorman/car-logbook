@@ -60,7 +60,6 @@ async def test_dashboard_uses_real_ids(hass: HomeAssistant):
     await _setup(hass)
     r = await _describe(hass)
     d = r["dashboard"]
-    assert [v["path"] for v in d["views"]] == ["overview", "logbook", "health", "lease"]
     ids = _ids(d)
     # Every Car Logbook id the dashboard uses exists, except Fuel Finder stations (no credentials here).
     states = {s.entity_id for s in hass.states.async_all()}
@@ -92,3 +91,104 @@ async def test_no_lease_view_when_disabled(hass: HomeAssistant):
     assert "lease" not in [v["path"] for v in r["dashboard"]["views"]]
     assert r["dashboard_requirements"] == []
     assert "lease_miles_driven" not in r["entities"]
+
+
+VIN = "w1test0000000001"
+
+
+def _mercedes(hass: HomeAssistant, keys=None):
+    """Register a fake MercedesME 2020 car with its entities."""
+    from homeassistant.helpers import device_registry as dr
+    from custom_components.car_logbook.mercedes import DASHBOARD, SOURCES
+
+    mb = MockConfigEntry(domain="mbapi2020", title="Mercedes")
+    mb.add_to_hass(hass)
+    dev = dr.async_get(hass).async_get_or_create(
+        config_entry_id=mb.entry_id, identifiers={("mbapi2020", VIN.upper())}, name="AB12CDE", model="CLA 220",
+    )
+    reg = er.async_get(hass)
+    wanted = set(DASHBOARD.values()) | set(SOURCES.values())
+    if keys is not None:
+        wanted = {k for k in wanted if k[1] in keys}
+    for domain, key in wanted:
+        e = reg.async_get_or_create(
+            domain, "mbapi2020", f"{VIN}_{key}", device_id=dev.id, config_entry=mb,
+            suggested_object_id=f"ab12cde_{key}",
+        )
+        hass.states.async_set(e.entity_id, 1, {"latitude": 52.1, "longitude": -1.2} if domain == "device_tracker" else {"unit_of_measurement": "mi"} if key == "odometer" else {})
+    return dev
+
+
+async def test_config_flow_picks_mercedes(hass: HomeAssistant):
+    from homeassistant import config_entries
+    dev = _mercedes(hass)
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    assert r["step_id"] == "user"
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"car": dev.id})
+    assert r["step_id"] == "details"
+    defaults = {str(k): k.default() for k in r["data_schema"].schema if callable(getattr(k, "default", None))}
+    assert defaults["name"] == "AB12CDE"
+    assert defaults["odometer_entity"] == "sensor.ab12cde_odometer"
+    assert defaults["ignition_entity"] == "sensor.ab12cde_ignitionstate"
+    assert defaults["fuel_entity"] == "sensor.ab12cde_tanklevelpercent"
+    assert defaults["tracker_entity"] == "device_tracker.ab12cde_tracker"
+
+
+async def test_config_flow_manual_when_mercedes_present(hass: HomeAssistant):
+    from homeassistant import config_entries
+    _mercedes(hass)
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"car": "manual"})
+    assert r["step_id"] == "details"
+    defaults = {str(k): k.default() for k in r["data_schema"].schema if callable(getattr(k, "default", None))}
+    assert "odometer_entity" not in defaults
+
+
+async def _setup_mercedes(hass, keys=None):
+    _mercedes(hass, keys)
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Car",
+        data={
+            "name": "Car", "ignition_entity": "sensor.ab12cde_ignitionstate",
+            "odometer_entity": "sensor.ab12cde_odometer", "fuel_entity": "sensor.ab12cde_tanklevelpercent",
+            "tracker_entity": "device_tracker.ab12cde_tracker", "tank_litres": 50.0, "fallback_price_ppl": 150.0,
+            "ignition_on_above": 1, "end_delay_seconds": 60, "fillup_threshold_pct": 5, "lease_enabled": True,
+        },
+        unique_id="sensor.ab12cde_odometer",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_mercedes_dashboard_fully_filled(hass: HomeAssistant):
+    await _setup_mercedes(hass)
+    r = await _describe(hass)
+    assert r["mercedes"] is True
+    text = json.dumps(r["dashboard"])
+    assert "my_car" not in text
+    assert "lock.ab12cde_lock" in text
+    assert "button.ab12cde_btn_preheat_start_now" in text
+    assert "sensor.ab12cde_tirepressurerearright" in text
+    assert [v["path"] for v in r["dashboard"]["views"]] == ["overview", "logbook", "health", "lease"]
+
+
+async def test_mercedes_missing_entities_drop_cards(hass: HomeAssistant):
+    await _setup_mercedes(hass, keys={"ignitionstate", "odometer", "tanklevelpercent", "tracker", "lock"})
+    r = await _describe(hass)
+    text = json.dumps(r["dashboard"])
+    assert "my_car" not in text
+    assert "lock.ab12cde_lock" in text
+    assert "health" not in [v["path"] for v in r["dashboard"]["views"]]
+
+
+async def test_non_mercedes_drops_car_cards(hass: HomeAssistant):
+    await _setup(hass)
+    r = await _describe(hass)
+    assert r["mercedes"] is False
+    d = r["dashboard"]
+    assert "my_car" not in json.dumps(d)
+    assert [v["path"] for v in d["views"]] == ["overview", "logbook", "lease"]
+    for v in d["views"]:
+        for s in v["sections"]:
+            assert any(c["type"] != "heading" for c in s["cards"])
