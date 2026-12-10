@@ -8,6 +8,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN, PURPOSES
+from .describe import async_describe
 from .tracker import CarLogbook
 
 PLATFORMS = ["sensor", "geo_location"]
@@ -49,6 +50,12 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         if not await _logbook(hass, call).async_correct_fillup_price(call.data["fillup_id"], call.data["price_ppl"]):
             raise ServiceValidationError("Fill-up not found")
 
+    async def describe(call: ServiceCall) -> dict:
+        return await async_describe(hass, _logbook(hass, call))
+
+    hass.services.async_register(
+        DOMAIN, "describe", describe, vol.Schema(ENTRY_FIELD), supports_response=SupportsResponse.ONLY,
+    )
     hass.services.async_register(
         DOMAIN, "get_journeys", get_journeys,
         vol.Schema({**ENTRY_FIELD, vol.Optional("limit", default=25): vol.All(int, vol.Range(min=1, max=1000))}),

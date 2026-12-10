@@ -24,10 +24,38 @@ It works with any car that gives Home Assistant four things: an **ignition senso
 
 ## Install
 
-1. Copy `custom_components/car_logbook` into your Home Assistant `config/custom_components/` folder, or add this repository to HACS (or the HA Marketplace) as a custom repository and install it.
-2. **Restart Home Assistant.**
-3. Go to **Settings > Devices & services > Add integration > Car Logbook**.
-4. Fill in the form (below), then submit.
+All of these install from **HACS** (called the **Marketplace** in Home Assistant 2026.11 and later). If you don't have it yet, follow the [HACS install guide](https://hacs.xyz/docs/use/).
+
+### 1. Your car's integration (Mercedes example)
+
+Car Logbook reads four entities from whatever integration connects your car. For a Mercedes-Benz:
+
+1. HACS > search **MercedesME 2020** ([ReneNulschDE/mbapi2020](https://github.com/ReneNulschDE/mbapi2020)) > Download.
+2. Restart Home Assistant.
+3. Settings > Devices & services > Add integration > **MercedesME 2020**, and sign in with your Mercedes me account.
+
+Other makes: use your car's own integration. You need an ignition (or "engine on") sensor, an odometer, a fuel level in % and a device tracker.
+
+### 2. Car Logbook
+
+1. HACS > three dots > **Custom repositories** > add `https://github.com/IainMNorman/car-logbook` as type **Integration**.
+2. Search **Car Logbook** > Download.
+3. Restart Home Assistant.
+4. Settings > Devices & services > Add integration > **Car Logbook**, and fill in the form (below).
+5. To track a lease allowance, open Car Logbook > **Configure** and switch on **Track a lease mileage allowance**. Then set the lease dates, starting odometer, allowance and charge rates on the car's device page.
+
+Manual install also works: copy `custom_components/car_logbook` into `config/custom_components/` and restart.
+
+### 3. Dashboard cards (for the Lease page)
+
+HACS > search and download **apexcharts-card** and **config-template-card**, then hard-refresh the browser.
+
+### 4. Optional: let an AI assistant set it up (HA-MCP)
+
+[HA-MCP](https://github.com/homeassistant-ai/ha-mcp) lets Claude, ChatGPT and other assistants manage Home Assistant through the Model Context Protocol.
+
+1. HACS > search **HA-MCP** ([homeassistant-ai/ha-mcp](https://github.com/homeassistant-ai/ha-mcp)) > Download, restart, then add the **HA-MCP** integration and connect your assistant as its README describes.
+2. Ask the assistant to set up the Car Logbook dashboard. Car Logbook has a `car_logbook.describe` action written for this: it returns what every entity means and a complete dashboard with your install's entity ids already filled in, so the assistant can create the dashboard in one step.
 
 ### The setup form
 
@@ -87,7 +115,9 @@ Notes:
 
 ## Dashboard
 
-[`dashboard/car_logbook_dashboard.yaml`](dashboard/car_logbook_dashboard.yaml) is an **example**, not part of the integration. Home Assistant integrations cannot install a dashboard for you.
+The quickest way is through an assistant with HA-MCP (above): it calls `car_logbook.describe` and creates the dashboard with your entity ids filled in. You can also call that action yourself under Developer tools > Actions and copy the `dashboard` part of the response.
+
+To paste it by hand instead, use [`custom_components/car_logbook/dashboard.yaml`](custom_components/car_logbook/dashboard.yaml):
 
 1. Settings > Dashboards > Add dashboard > New dashboard from scratch.
 2. Open it, then three dots > Edit dashboard > three dots > Raw configuration editor.
@@ -131,6 +161,7 @@ Distances are shown in miles on purpose (no device class, so HA does not convert
 
 | Service | Purpose |
 |---|---|
+| `car_logbook.describe` | A guide to the integration, this install's entity ids and a ready-made dashboard config (response data). |
 | `car_logbook.get_journeys` | Return recent journeys (response data). |
 | `car_logbook.get_fillups` | Return recent fill-ups (response data). |
 | `car_logbook.get_report` | Day, week, month or year totals (response data). |

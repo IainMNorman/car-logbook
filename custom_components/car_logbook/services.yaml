@@ -1,3 +1,9 @@
+describe:
+  fields:
+    entry_id:
+      selector:
+        config_entry:
+          integration: car_logbook
 get_journeys:
   fields:
     limit:

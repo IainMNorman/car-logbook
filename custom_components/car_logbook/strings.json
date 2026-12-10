@@ -172,45 +172,55 @@
     }
   },
   "services": {
+    "describe": {
+      "name": "Describe",
+      "description": "Explain this integration for an assistant or tool: what every entity means, how the lease figures are worked out, the entity ids in this install, and a complete ready-to-save dashboard config with those ids filled in. Call this first before building dashboards or automations for the car.",
+      "fields": {
+        "entry_id": {
+          "name": "Car",
+          "description": "Which car, as a Car Logbook config entry. Omit when there is only one car."
+        }
+      }
+    },
     "get_journeys": {
       "name": "Get journeys",
-      "description": "Return the most recent journeys.",
+      "description": "Return the most recent journeys, newest first. Each has id, start and end time, distance_mi, duration_min, litres, cost (GBP), start_place, end_place, purpose and odometer readings.",
       "fields": {
         "limit": {
           "name": "Limit",
-          "description": "How many journeys."
+          "description": "How many journeys to return (1-1000)."
         },
         "entry_id": {
           "name": "Car",
-          "description": "Which car (default: first)."
+          "description": "Which car, as a Car Logbook config entry. Omit when there is only one car."
         }
       }
     },
     "get_fillups": {
       "name": "Get fill-ups",
-      "description": "Return the most recent fill-ups.",
+      "description": "Return the most recent fill-ups, newest first. Each has id, time, litres, price_ppl (pence per litre), price_source (fuel_finder or fallback), cost (GBP), place, station and postcode.",
       "fields": {
         "limit": {
           "name": "Limit",
-          "description": "How many fill-ups."
+          "description": "How many fill-ups to return (1-1000)."
         },
         "entry_id": {
           "name": "Car",
-          "description": "Which car (default: first)."
+          "description": "Which car, as a Car Logbook config entry. Omit when there is only one car."
         }
       }
     },
     "get_report": {
       "name": "Get report",
-      "description": "Aggregate journeys and fuel by day, week, month or year.",
+      "description": "Totals per day, week, month or year, newest first: distance_mi, journeys, litres, cost (GBP), mpg (UK), pence_per_mile and business_mi.",
       "fields": {
         "period": {
           "name": "Period",
-          "description": "Grouping period."
+          "description": "Group by day, week, month or year."
         },
         "entry_id": {
           "name": "Car",
-          "description": "Which car (default: first)."
+          "description": "Which car, as a Car Logbook config entry. Omit when there is only one car."
         }
       }
     },
@@ -228,7 +238,7 @@
         },
         "entry_id": {
           "name": "Car",
-          "description": "Which car (default: first)."
+          "description": "Which car, as a Car Logbook config entry. Omit when there is only one car."
         }
       }
     },
@@ -242,7 +252,7 @@
         },
         "entry_id": {
           "name": "Car",
-          "description": "Which car (default: first)."
+          "description": "Which car, as a Car Logbook config entry. Omit when there is only one car."
         }
       }
     },
@@ -260,7 +270,7 @@
         },
         "entry_id": {
           "name": "Car",
-          "description": "Which car (default: first)."
+          "description": "Which car, as a Car Logbook config entry. Omit when there is only one car."
         }
       }
     }
