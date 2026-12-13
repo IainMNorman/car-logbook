@@ -51,4 +51,5 @@ LEASE_DEFAULTS = {
     "tier1_rate": 12.0,
     "tier1_limit": 18000.0,
     "tier2_rate": 24.0,
+    "projection_days": 30.0,
 }

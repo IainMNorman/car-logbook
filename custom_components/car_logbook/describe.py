@@ -42,13 +42,14 @@ when another entity already had the name, so always use the ids from `entities`.
 ## Lease (only when lease tracking is switched on in the integration options)
 Settings are entities the user edits: date lease_start/lease_end, number
 lease_start_odometer, lease_annual_allowance, lease_tier1_rate (p/mi), lease_tier1_limit
-(mi/yr), lease_tier2_rate (p/mi).
+(mi/yr), lease_tier2_rate (p/mi), lease_projection_days (0 = whole lease).
 - lease_total_allowance = annual allowance x lease months / 12
 - lease_miles_driven = odometer - start odometer. Attributes: odometer_entity, start, end,
   start_odometer (charts read these).
 - lease_allowance_to_date = total allowance spread evenly by day
 - lease_vs_target = driven - allowance to date (positive = over)
-- lease_projected_miles = average miles/day so far x lease days
+- lease_projected_miles = driven + average miles/day over the last lease_projection_days
+  x days left. With under a week of journeys it uses the whole-lease average.
 - lease_projected_over = projected - total allowance
 - lease_projected_excess_cost = excess up to (tier1 limit - allowance) x years at tier1
   rate, the rest at tier2 rate, in GBP

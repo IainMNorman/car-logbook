@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from datetime import date, datetime, tzinfo
+from datetime import date, datetime, timedelta, tzinfo
 from typing import Any, Iterable
 
 KM_PER_MILE = 1.609344
@@ -258,6 +258,31 @@ def excess_cost(
     return round(pence / 100, 2)
 
 
+def recent_daily_miles(
+    journeys: list[dict[str, Any]], odometer: float | None, *, now: datetime, days: float, since: datetime
+) -> float | None:
+    """Average miles per day over the last `days`, from the odometer readings in the logbook.
+
+    The window never reaches back before `since`, or before the first recorded journey.
+    None means there is too little history (under a week, or under `days` if shorter).
+    """
+    if odometer is None or days <= 0 or not journeys:
+        return None
+    begin = max(now - timedelta(days=days), since)
+    base = None
+    for j in journeys:
+        if datetime.fromisoformat(j["end"]) > begin:
+            break
+        base = j["end_odometer"]
+    if base is None:
+        begin = max(begin, datetime.fromisoformat(journeys[0]["start"]))
+        base = journeys[0]["start_odometer"]
+    span = (now - begin).total_seconds() / 86400
+    if span < min(days, 7) - 0.01:
+        return None
+    return max(odometer - base, 0.0) / span
+
+
 def lease_summary(
     *,
     start: date,
@@ -269,8 +294,12 @@ def lease_summary(
     tier1_ppm: float,
     tier2_ppm: float,
     today: date,
+    daily_miles: float | None = None,
 ) -> dict[str, float] | None:
-    """Progress against a lease mileage allowance, or None if it can't be worked out."""
+    """Progress against a lease mileage allowance, or None if it can't be worked out.
+
+    The projection continues at `daily_miles`, or at the average since the lease began.
+    """
     total_days = (end - start).days
     if odometer is None or total_days <= 0:
         return None
@@ -279,7 +308,8 @@ def lease_summary(
     elapsed = min(max((today - start).days, 0), total_days)
     driven = max(odometer - start_odometer, 0.0)
     to_date = total * elapsed / total_days
-    projected = driven / elapsed * total_days if elapsed > 0 else 0.0
+    rate = daily_miles if daily_miles is not None else driven / elapsed if elapsed > 0 else 0.0
+    projected = driven + rate * (total_days - elapsed) if elapsed > 0 else 0.0
     days_left = (end - today).days
     remaining = max(total - driven, 0.0)
     return {

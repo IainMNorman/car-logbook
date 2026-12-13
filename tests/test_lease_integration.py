@@ -159,3 +159,27 @@ async def test_enable_lease_via_options(hass: HomeAssistant):
     await hass.async_block_till_done()
     gone = hass.states.get("date.car_lease_start")
     assert gone is None or gone.state == "unavailable"
+
+
+async def test_projection_days_setting(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    freezer.move_to("2026-12-10 12:00:00+00:00")
+    _, lb = await _setup(hass)
+    await _configure(hass)
+    assert float(_state(hass, "number.car_lease_projection_days")) == 30
+    whole_lease = _state(hass, "sensor.car_lease_projected_miles")
+    lb.journeys.append({
+        "id": "a", "start": "2026-11-20T11:00:00+00:00", "end": "2026-11-20T12:00:00+00:00",
+        "start_odometer": 576.0, "end_odometer": 600.0, "distance_mi": 24.0, "duration_min": 60,
+        "litres": 2.0, "cost": 3.0, "purpose": "private",
+    })
+
+    async def set_days(value):
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": "number.car_lease_projection_days", "value": value}, blocking=True
+        )
+        await hass.async_block_till_done()
+        return _state(hass, "sensor.car_lease_projected_miles")
+
+    # 976 mi in the 10 days since the window opened, 996 days left
+    assert float(await set_days(10)) == round(1576 + 97.6 * 996)
+    assert await set_days(0) == whole_lease

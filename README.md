@@ -143,11 +143,12 @@ With lease tracking on, the car also gets:
 | `number.car_lease_excess_tier_1_rate` | Pence per excess mile up to the tier 1 limit. Default 12. |
 | `number.car_lease_excess_tier_1_limit` | Miles per year up to which the tier 1 rate applies. Default 18,000. |
 | `number.car_lease_excess_tier_2_rate` | Pence per excess mile above the tier 1 limit. Default 24. |
+| `number.car_lease_projection_days` | How many recent days the projection averages over. Default 30; 0 uses the whole lease. If the logbook holds less than that it uses what there is, and with under a week it uses the whole-lease average. |
 | `sensor.car_lease_total_allowance` | Allowance per year × lease months ÷ 12. |
 | `sensor.car_lease_miles_driven` | Odometer minus the start odometer. |
 | `sensor.car_lease_allowance_to_date` | The allowance spread evenly by day across the lease. |
 | `sensor.car_lease_vs_target` | Miles driven minus allowance to date. Positive means over. |
-| `sensor.car_lease_projected_miles` | Average miles per day so far, continued to the end date. |
+| `sensor.car_lease_projected_miles` | Miles driven so far plus the recent average miles per day, continued to the end date. |
 | `sensor.car_lease_projected_over_allowance` | Projected miles minus total allowance. |
 | `sensor.car_lease_projected_excess_cost` | Excess miles up to (tier 1 limit − allowance) × years at the tier 1 rate, the rest at the tier 2 rate. |
 | `sensor.car_lease_monthly_budget_remaining` | Miles per month left to stay within the allowance. |

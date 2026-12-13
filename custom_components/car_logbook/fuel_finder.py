@@ -66,7 +66,7 @@ class FuelFinderClient:
         except FuelFinderAuthError:
             raise
         except (ClientError, TimeoutError) as err:
-            raise FuelFinderError(str(err)) from err
+            raise FuelFinderError(str(err) or "request timed out") from err
 
     async def _get_token(self) -> str:
         if self._token and time.time() < self._token_expiry - 60:

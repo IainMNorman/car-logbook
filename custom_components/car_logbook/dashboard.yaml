@@ -699,6 +699,8 @@ views:
         name: Odometer at start
       - entity: number.car_lease_annual_allowance
         name: Allowance per year
+      - entity: number.car_lease_projection_days
+        name: Project from last
     - type: heading
       heading: Excess mileage charges
       heading_style: subtitle

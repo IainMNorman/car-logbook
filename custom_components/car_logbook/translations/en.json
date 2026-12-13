@@ -175,6 +175,9 @@
       },
       "lease_tier2_rate": {
         "name": "Lease excess tier 2 rate"
+      },
+      "lease_projection_days": {
+        "name": "Lease projection days"
       }
     }
   },

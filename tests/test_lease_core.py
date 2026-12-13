@@ -2,7 +2,7 @@
 import importlib.util
 import pathlib
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 _spec = importlib.util.spec_from_file_location(
     "core", pathlib.Path(__file__).parents[1] / "custom_components" / "car_logbook" / "core.py"
@@ -107,6 +107,55 @@ class TestLeaseSummary(unittest.TestCase):
     def test_end_not_after_start(self):
         self.assertIsNone(summary(end=START))
         self.assertIsNone(summary(end=date(2026, 1, 1)))
+
+    def test_recent_rate_drives_projection(self):
+        # 1576 driven, 996 days left at 50 a day
+        self.assertEqual(summary(daily_miles=50)["projected_miles"], 1576 + 996 * 50)
+        self.assertEqual(summary(daily_miles=0)["projected_miles"], 1576)
+
+    def test_recent_rate_ignored_outside_lease(self):
+        self.assertEqual(summary(today=date(2026, 8, 1), daily_miles=50)["projected_miles"], 0)
+        self.assertEqual(summary(odometer=44000, today=date(2030, 1, 1), daily_miles=50)["projected_miles"], 44000)
+
+
+NOW = datetime(2026, 12, 10, 12, tzinfo=timezone.utc)
+LONG_AGO = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+def trip(days_ago, start_odo, end_odo):
+    t = NOW - timedelta(days=days_ago)
+    return {"start": t.isoformat(), "end": (t + timedelta(hours=1)).isoformat(),
+            "start_odometer": start_odo, "end_odometer": end_odo}
+
+
+def rate(journeys, odometer=1000, days=30, since=LONG_AGO):
+    return core.recent_daily_miles(journeys, odometer, now=NOW, days=days, since=since)
+
+
+class TestRecentDailyMiles(unittest.TestCase):
+    def test_window_uses_odometer_at_its_start(self):
+        self.assertAlmostEqual(rate([trip(60, 0, 100), trip(40, 100, 400), trip(5, 400, 1000)]), 600 / 30)
+
+    def test_unlogged_miles_count(self):
+        self.assertAlmostEqual(rate([trip(40, 0, 400)]), 600 / 30)
+
+    def test_short_history_uses_what_there_is(self):
+        self.assertAlmostEqual(rate([trip(20, 600, 700), trip(5, 700, 1000)]), 400 / 20)
+
+    def test_under_a_week_is_too_little(self):
+        self.assertIsNone(rate([trip(3, 600, 1000)]))
+
+    def test_short_window_allowed(self):
+        self.assertAlmostEqual(rate([trip(10, 0, 700), trip(1, 700, 1000)], days=3), 100)
+
+    def test_window_stops_at_lease_start(self):
+        since = NOW - timedelta(days=10)
+        self.assertAlmostEqual(rate([trip(20, 0, 500), trip(5, 500, 1000)], since=since), 50)
+
+    def test_disabled_or_unknown(self):
+        self.assertIsNone(rate([trip(40, 0, 400)], days=0))
+        self.assertIsNone(rate([]))
+        self.assertIsNone(rate([trip(40, 0, 400)], odometer=None))
 
 
 if __name__ == "__main__":

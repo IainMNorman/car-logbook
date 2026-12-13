@@ -455,11 +455,19 @@ class CarLogbook:
         start, end = self.lease_date("start"), self.lease_date("end")
         if not (self.lease_enabled and start and end):
             return None
+        odometer = self._odometer_mi()
         return core.lease_summary(
             start=start,
             end=end,
             start_odometer=float(lease["start_odometer"]),
-            odometer=self._odometer_mi(),
+            odometer=odometer,
+            daily_miles=core.recent_daily_miles(
+                self.journeys,
+                odometer,
+                now=dt_util.now(),
+                days=float(lease["projection_days"]),
+                since=dt_util.start_of_local_day(start),
+            ),
             annual_allowance=float(lease["annual_allowance"]),
             tier1_limit=float(lease["tier1_limit"]),
             tier1_ppm=float(lease["tier1_rate"]),

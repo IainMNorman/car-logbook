@@ -36,6 +36,10 @@ DESCRIPTIONS = (
         key="tier2_rate", translation_key="lease_tier2_rate", icon="mdi:cash-multiple",
         native_min_value=0, native_max_value=200, native_step=0.1, native_unit_of_measurement="p/mi",
     ),
+    LeaseNumberDescription(
+        key="projection_days", translation_key="lease_projection_days", icon="mdi:calendar-range",
+        native_min_value=0, native_max_value=365, native_step=1, native_unit_of_measurement="d",
+    ),
 )
 
 
