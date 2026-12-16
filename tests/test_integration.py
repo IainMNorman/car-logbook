@@ -38,9 +38,22 @@ async def _setup(hass: HomeAssistant, **extra):
     return entry, entry.runtime_data
 
 
-async def _finish(hass):
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
+_CLOCK = {}
+
+
+@pytest.fixture(autouse=True)
+def _clock(freezer):
+    _CLOCK["f"] = freezer
+
+
+async def _tick(hass, seconds):
+    _CLOCK["f"].tick(timedelta(seconds=seconds))
+    async_fire_time_changed(hass)
     await hass.async_block_till_done()
+
+
+async def _finish(hass, seconds=3000):
+    await _tick(hass, seconds)
 
 
 async def test_journey_recorded(hass: HomeAssistant):
@@ -69,38 +82,6 @@ async def test_journey_recorded(hass: HomeAssistant):
     assert hass.states.get("sensor.car_journeys_this_month").state == "1"
     report = hass.states.get("sensor.car_report")
     assert report.attributes["months"][0]["journeys"] == 1
-
-
-async def test_short_blip_not_logged(hass: HomeAssistant):
-    _, lb = await _setup(hass)
-    hass.states.async_set(IGN, 4)
-    await hass.async_block_till_done()
-    hass.states.async_set(ODO, 572.0, {"unit_of_measurement": "mi"})
-    hass.states.async_set(IGN, 0)
-    await hass.async_block_till_done()
-    # Odometer never moves: the end task waits for it. Fire the end timer, let the
-    # task start waiting (block_till_done would wait on it), then fire the 5 min timeout.
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
-    await asyncio.sleep(0.05)
-    assert lb.data["active"] is not None
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=400))
-    await hass.async_block_till_done()
-    assert lb.journeys == []
-    assert lb.data["active"] is None
-
-
-async def test_ignition_back_on_cancels_end(hass: HomeAssistant):
-    _, lb = await _setup(hass)
-    hass.states.async_set(IGN, 4)
-    await hass.async_block_till_done()
-    hass.states.async_set(IGN, 0)
-    await hass.async_block_till_done()
-    hass.states.async_set(IGN, 4)
-    await hass.async_block_till_done()
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
-    await hass.async_block_till_done()
-    assert lb.data["active"] is not None
-    assert lb.journeys == []
 
 
 async def test_fillup_detected_while_parked(hass: HomeAssistant):
@@ -305,46 +286,101 @@ async def test_total_sensors_accumulate(hass: HomeAssistant):
     assert hass.states.get("sensor.car_total_distance").attributes["state_class"] == "total_increasing"
 
 
-async def test_restart_while_closing_continues_trip(hass: HomeAssistant):
-    # 6 Dec: short hop, off, end timer fires, restarted before the late odometer arrived.
-    _, lb = await _setup(hass)
+async def test_services_stop_and_late_odometer(hass: HomeAssistant):
+    _, lb = await _setup(hass, end_delay_seconds=300, away_end_delay_seconds=2700)
     hass.states.async_set(IGN, 4)
     await hass.async_block_till_done()
+    hass.states.async_set(TRK, "not_home", {"latitude": 52.5, "longitude": -1.5})
     hass.states.async_set(IGN, 0)
     await hass.async_block_till_done()
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
-    await asyncio.sleep(0.05)
-    assert lb._awaiting_odometer
+    hass.states.async_set(ODO, 632.0, {"unit_of_measurement": "mi"})  # arrives after switch-off
+    await _tick(hass, 600)
+    assert lb.journeys == [] and lb.data["active"] is not None
+    # Fill up while parked at services, then carry on home.
+    hass.states.async_set(FUEL, 95)
+    await hass.async_block_till_done()
+    assert len(lb.fillups) == 1
+    await _tick(hass, 600)
     hass.states.async_set(IGN, 4)
     await hass.async_block_till_done()
-    assert lb.data["active"] is not None and lb.journeys == []
-
-    hass.states.async_set(ODO, 593.0, {"unit_of_measurement": "mi"})
+    hass.states.async_set(ODO, 692.0, {"unit_of_measurement": "mi"})
+    hass.states.async_set(FUEL, 85)
+    hass.states.async_set(TRK, "home", {"latitude": 52.1001, "longitude": -1.2001})
+    hass.states.async_set(IGN, 0)
     await hass.async_block_till_done()
+    await _tick(hass, 120)
     assert lb.journeys == []
-    hass.states.async_set(IGN, 0)
-    await hass.async_block_till_done()
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=400))
-    await hass.async_block_till_done()
+    await _tick(hass, 200)
     assert len(lb.journeys) == 1
-    assert lb.journeys[0]["distance_mi"] == 21.0
+    j = lb.journeys[0]
+    assert (j["distance_mi"], j["end_place"], j["duration_min"]) == (120.0, "Home", 20)
+    assert j["litres"] == 5.0  # 55->55 first leg, 95->85 second
+    assert j["price_ppl"] == 150.0
     assert lb.data["active"] is None
 
 
-async def test_running_after_close_starts_new_trip(hass: HomeAssistant):
+async def test_restart_during_close_is_one_trip(hass: HomeAssistant):
     _, lb = await _setup(hass)
+    for _ in range(2):
+        hass.states.async_set(IGN, 4)
+        await hass.async_block_till_done()
+        hass.states.async_set(IGN, 0)
+        await hass.async_block_till_done()
+        await _tick(hass, 30)
+    hass.states.async_set(ODO, 593.0, {"unit_of_measurement": "mi"})
+    await _finish(hass)
+    assert [j["distance_mi"] for j in lb.journeys] == [21.0]
+
+
+async def test_old_store_is_migrated(hass: HomeAssistant, hass_storage):
+    from custom_components.car_logbook import core
+    start = dt_util.utcnow() - timedelta(days=2)
+    j = core.build_journey(
+        {"time": start, "odometer_mi": 500.0, "fuel_pct": 60, "place": "Home"},
+        {"time": start + timedelta(minutes=30), "odometer_mi": 520.0, "fuel_pct": 58, "place": "51.7000, -0.3000"},
+        tank_litres=50, price_ppl=150.0,
+    )
+    j.update(id="old1", purpose="business")
+    hass_storage["car_logbook_old"] = {
+        "version": 1, "key": "car_logbook_old",
+        "data": {"journeys": [j], "fillups": [], "last_fuel_pct": 58, "active": None},
+    }
+    _set(hass, odo=572.0)
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Car", entry_id="old", unique_id=ODO,
+        data={
+            "name": "Car", "ignition_entity": IGN, "odometer_entity": ODO, "fuel_entity": FUEL,
+            "tracker_entity": TRK, "tank_litres": 50.0, "fallback_price_ppl": 150.0,
+            "ignition_on_above": 1, "end_delay_seconds": 300, "fillup_threshold_pct": 5,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    lb = entry.runtime_data
+    assert len(lb.data["events"]) == 2
+    assert [(x["id"], x["distance_mi"], x["purpose"]) for x in lb.journeys] == [("old1", 20.0, "business")]
+
+
+async def test_deleted_journey_stays_deleted(hass: HomeAssistant):
+    entry, lb = await _setup(hass)
     hass.states.async_set(IGN, 4)
     await hass.async_block_till_done()
     hass.states.async_set(ODO, 580.0, {"unit_of_measurement": "mi"})
     hass.states.async_set(IGN, 0)
     await hass.async_block_till_done()
-    # Ignition is on again by the time the close runs, but no state change reached us.
-    hass.states.async_set(IGN, 4, force_update=False)
-    lb._unsubs[0]()
     await _finish(hass)
-    assert len(lb.journeys) == 1
-    assert lb.data["active"] is not None
-    assert lb.data["active"]["odometer_mi"] == 580.0
+    jid = lb.journeys[0]["id"]
+    await lb.async_set_purpose(jid, "business")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    lb = entry.runtime_data
+    assert lb.journeys[0]["purpose"] == "business"
+    assert await lb.async_delete_journey(jid)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.journeys == []
+
 
 ZONE = "zone.supermarket"
 ZONE_ATTRS = {"latitude": 51.7, "longitude": -0.3, "radius": 200, "friendly_name": "Supermarket", "passive": False}

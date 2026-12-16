@@ -5,7 +5,7 @@ import math
 import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta, tzinfo
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 KM_PER_MILE = 1.609344
 LITRES_PER_UK_GALLON = 4.54609
@@ -338,3 +338,123 @@ def lease_summary(
         ),
         "monthly_budget": round(remaining / days_left * 30.44) if days_left > 0 else 0,
     }
+
+
+# ----- journeys from ignition events ----------------------------------------
+
+GAP_MIN_MILES = 2.0
+
+
+def in_zone(tracker_state: str | None) -> bool:
+    return bool(tracker_state) and tracker_state not in ("not_home", "unknown", "unavailable")
+
+
+def events_from_journeys(journeys: list[dict[str, Any]], active: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Recreate ignition events from journeys recorded before events were stored."""
+    def ev(jid: str, on: bool, j: dict[str, Any], side: str) -> dict[str, Any]:
+        place = j.get(f"{side}_place") or "Unknown"
+        return {
+            "id": jid,
+            "time": j[side],
+            "on": on,
+            "odometer_mi": j[f"{side}_odometer"],
+            "fuel_pct": j[f"{side}_fuel_pct"],
+            "lat": j.get(f"{side}_lat"),
+            "lon": j.get(f"{side}_lon"),
+            "place": place,
+            "in_zone": not is_unnamed_place(place),
+        }
+
+    events: list[dict[str, Any]] = []
+    for j in journeys:
+        if j.get("estimated"):
+            continue
+        events.append(ev(j["id"], True, j, "start"))
+        events.append(ev(f"{j['id']}-off", False, j, "end"))
+    if active:
+        place = active.get("place") or "Unknown"
+        events.append({
+            "id": active.get("id") or "active",
+            "time": active["time"],
+            "on": True,
+            "odometer_mi": active.get("odometer_mi"),
+            "fuel_pct": active.get("fuel_pct"),
+            "lat": active.get("lat"),
+            "lon": active.get("lon"),
+            "place": place,
+            "in_zone": not is_unnamed_place(place),
+        })
+    events.sort(key=lambda e: e["time"])
+    return events
+
+
+def build_journeys(
+    events: list[dict[str, Any]],
+    *,
+    zone_delay_s: float,
+    away_delay_s: float,
+    now: datetime,
+    tank_litres: float,
+    price_at: Callable[[datetime], float],
+    min_miles: float,
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """Group ignition events into journeys.
+
+    A stop shorter than the delay for where the car parked (a zone, or anywhere
+    else) stays part of the trip. Miles the odometer gained between trips with
+    no ignition events become an estimated journey.
+    Returns closed journeys and the start event of the trip still open, if any.
+    """
+    def t(e: dict[str, Any]) -> datetime:
+        return datetime.fromisoformat(e["time"])
+
+    def delay(off: dict[str, Any]) -> float:
+        return zone_delay_s if off.get("in_zone") else away_delay_s
+
+    def usable(e: dict[str, Any]) -> bool:
+        return e.get("odometer_mi") is not None and e.get("fuel_pct") is not None
+
+    groups: list[tuple[dict[str, Any], dict[str, Any], float]] = []
+    start: dict[str, Any] | None = None
+    leg: dict[str, Any] | None = None
+    off: dict[str, Any] | None = None
+    burned = 0.0  # summed per leg, so a fill-up during a stop is not netted off
+    for e in sorted((e for e in events if usable(e)), key=t):
+        if e["on"]:
+            if start is None:
+                start, leg, off, burned = e, e, None, 0.0
+            elif off is not None:
+                if (t(e) - t(off)).total_seconds() < delay(off):
+                    leg, off = e, None
+                else:
+                    groups.append((start, off, burned))
+                    start, leg, off, burned = e, e, None, 0.0
+        elif start is not None and off is None:
+            off = e
+            burned += fuel_used_litres(leg["fuel_pct"], e["fuel_pct"], tank_litres)
+    open_start = None
+    if start is not None:
+        if off is None or (now - t(off)).total_seconds() < delay(off):
+            open_start = start
+        else:
+            groups.append((start, off, burned))
+
+    def snap(e: dict[str, Any]) -> dict[str, Any]:
+        return {**e, "time": t(e)}
+
+    journeys: list[dict[str, Any]] = []
+    prev_off: dict[str, Any] | None = None
+    for s, o, litres in groups + ([(open_start, None, 0.0)] if open_start else []):
+        if prev_off is not None and s["odometer_mi"] - prev_off["odometer_mi"] >= GAP_MIN_MILES:
+            gap = build_journey(snap(prev_off), snap(s), tank_litres=tank_litres, price_ppl=price_at(t(prev_off)))
+            gap.update(id=f"{s['id']}-gap", estimated=True)
+            journeys.append(gap)
+        if o is None:
+            break
+        j = build_journey(snap(s), snap(o), tank_litres=tank_litres, price_ppl=price_at(t(s)))
+        j["litres"] = round(litres, 2)
+        j["cost"] = round(litres * j["price_ppl"] / 100, 2)
+        if j["distance_mi"] >= min_miles:
+            journeys.append(j)
+        prev_off = o
+    return journeys, open_start

@@ -8,7 +8,7 @@ It is built for Mercedes-Benz cars connected through [MercedesME 2020 (`mbapi202
 
 ## What it does
 
-- **Journeys:** starts when the ignition turns on and ends once it has been off for a delay (default 5 minutes), so short stops stay part of one trip. It waits up to 5 minutes for a late odometer update, then records start and end time, distance, duration, fuel used, estimated cost, start and end place (zone name, otherwise coordinates) and a purpose tag (private, business or commute).
+- **Journeys:** every ignition on and off is stored, and journeys are built from them. A trip ends once the car has been parked for a delay: 5 minutes at home or in any zone, 45 minutes anywhere else, so stops at services stay part of one trip. Both delays are settings, and changing them rebuilds past journeys too. Miles the odometer gained with no ignition events in between show as an estimated journey. Each journey records start and end time, distance, duration, fuel used, estimated cost, start and end place (zone name, otherwise coordinates) and a purpose tag (private, business or commute).
 - **Fill-ups:** a rise in fuel level of 5 points or more counts as a fill-up, whether the car is parked or it happens in the first minutes after you start it. The place is the car's position at that moment.
 - **Real pump prices (optional):** with free UK Government **Fuel Finder** credentials, a fill-up is priced at the nearest station's published price instead of your fallback price.
 - **Nearest five stations (optional):** five map points and a cheapest-price sensor, refreshed as the car moves.
@@ -68,7 +68,8 @@ HACS > search and download **apexcharts-card** and **config-template-card**, the
 | Fallback fuel price | Pence per litre, used when no real price is available. |
 | Fuel type | E10, E5, B7_STANDARD, B7_PREMIUM, B10 or HVO. Used for price lookups. |
 | Ignition counts as on above | Default `1`. See below. |
-| Journey ends after ignition off for | Seconds, default 300. |
+| Trip ends after parking at home or a zone for | Seconds, default 300. |
+| Trip ends after parking anywhere else for | Seconds, default 2700 (45 minutes). |
 | Fill-up detected at fuel rise of | Percentage points, default 5. |
 | Station search radius | Metres for pricing a fill-up, default 400. |
 | Track a lease mileage allowance | Optional. Adds the lease entities below. |
@@ -190,7 +191,7 @@ Both are included in Home Assistant backups. There is no other copy, so make sur
 ## Assumptions to check
 
 - **Ignition:** the sensor reads 0 when off and above 1 when on (configurable). This was not confirmed against a real drive on the author's car. Take a short test drive and check that a journey appears.
-- **Late data:** some cloud-based car integrations push data late, so the logbook waits up to 5 minutes for the odometer. If a trip is missing, check that the ignition entity actually changed.
+- **Late data:** some cloud-based car integrations push data late, so the odometer reading at the end of a trip keeps updating while the car is parked. If a trip is missing, check that the ignition entity actually changed.
 - **Fuel used:** worked out from the fuel-level percentage and tank size, so resolution is about 0.5 L on short trips.
 - **Cost:** a journey is costed at your last fill-up price, or the fallback price if there is none.
 

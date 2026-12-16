@@ -1,7 +1,6 @@
 """Journey and fill-up tracking engine."""
 from __future__ import annotations
 
-import asyncio
 import logging
 import uuid
 from datetime import date, datetime, timedelta
@@ -23,6 +22,7 @@ from homeassistant.util import dt as dt_util
 
 from . import core
 from .const import (
+    CONF_AWAY_END_DELAY,
     CONF_CLIENT_ID,
     CONF_CLIENT_SECRET,
     CONF_END_DELAY,
@@ -37,6 +37,7 @@ from .const import (
     CONF_RADIUS,
     CONF_TANK,
     CONF_TRACKER,
+    DEFAULT_AWAY_END_DELAY,
     DEFAULT_END_DELAY,
     DEFAULT_FALLBACK_PRICE,
     DEFAULT_FILLUP_THRESHOLD,
@@ -53,7 +54,6 @@ from .const import (
     NEARBY_COUNT,
     NEARBY_MIN_MOVE_M,
     NEARBY_REFRESH_SECONDS,
-    ODOMETER_WAIT_SECONDS,
     RELABEL_DELAY_SECONDS,
     SIGNAL_UPDATED,
     STORAGE_VERSION,
@@ -97,6 +97,7 @@ class CarLogbook:
         self.fallback_price = float(cfg.get(CONF_FALLBACK_PRICE, DEFAULT_FALLBACK_PRICE))
         self.on_above = float(cfg.get(CONF_IGNITION_ON_ABOVE, DEFAULT_IGNITION_ON_ABOVE))
         self.end_delay = int(cfg.get(CONF_END_DELAY, DEFAULT_END_DELAY))
+        self.away_end_delay = int(cfg.get(CONF_AWAY_END_DELAY, DEFAULT_AWAY_END_DELAY))
         self.fillup_threshold = float(cfg.get(CONF_FILLUP_THRESHOLD, DEFAULT_FILLUP_THRESHOLD))
         self.fuel_type = cfg.get(CONF_FUEL_TYPE, DEFAULT_FUEL_TYPE)
         self.radius = int(cfg.get(CONF_RADIUS, DEFAULT_RADIUS))
@@ -106,13 +107,14 @@ class CarLogbook:
         if cfg.get(CONF_CLIENT_ID) and cfg.get(CONF_CLIENT_SECRET):
             self.client = FuelFinderClient(hass, cfg[CONF_CLIENT_ID], cfg[CONF_CLIENT_SECRET])
         self._store: Store = Store(hass, STORAGE_VERSION, f"car_logbook_{entry.entry_id}")
-        self.data: dict[str, Any] = {"journeys": [], "fillups": [], "last_fuel_pct": None, "active": None}
+        self.data: dict[str, Any] = {
+            "journeys": [], "fillups": [], "last_fuel_pct": None, "active": None,
+            "events": [], "purposes": {}, "deleted": [],
+        }
         self._unsubs: list[Callable[[], None]] = []
-        self._end_timer: Callable[[], None] | None = None
+        self._timers: list[Callable[[], None]] = []
         self._relabel_timer: Callable[[], None] | None = None
-        self._end_task: asyncio.Task | None = None
-        self._awaiting_odometer = False
-        self._tasks: set[asyncio.Task] = set()
+        self._tasks: set = set()
         self.nearby: list[dict[str, Any]] = []
         self._nearby_at: datetime | None = None
         self._nearby_pos: tuple[float, float] | None = None
@@ -135,6 +137,10 @@ class CarLogbook:
         saved = await self._store.async_load()
         if saved:
             self.data.update(saved)
+        if saved and "events" not in saved:
+            self.data["events"] = core.events_from_journeys(self.data["journeys"], self.data.get("active"))
+            self.data["purposes"] = {j["id"]: j.get("purpose", "private") for j in self.data["journeys"]}
+            self.data["deleted"] = []
         fuel_now = _float(self.hass.states.get(self.fuel))
         if self.data["active"] is None and fuel_now is not None and self.data["last_fuel_pct"] is None:
             self.data["last_fuel_pct"] = fuel_now
@@ -153,6 +159,12 @@ class CarLogbook:
             )
         )
         self._unsubs.append(async_at_started(self.hass, self._started))
+        self._unsubs.append(
+            async_track_state_change_event(self.hass, [self.odometer], self._odometer_changed)
+        )
+        self._unsubs.append(
+            async_track_state_change_event(self.hass, [self.tracker], self._parked_moved)
+        )
         if self.client:
             self._unsubs.append(
                 async_track_state_change_event(self.hass, [self.tracker], self._tracker_moved)
@@ -163,23 +175,27 @@ class CarLogbook:
                 )
             )
             self._spawn(self.async_refresh_nearby())
-        if self.data["active"] is not None:
-            ign = _float(self.hass.states.get(self.ignition))
-            if ign is not None and not self._ignition_on(ign):
-                self._schedule_end()
+        ign = _float(self.hass.states.get(self.ignition))
+        last = self._last_event
+        if ign is not None and last is not None and last["on"] != self._ignition_on(ign):
+            self._record_event(self._ignition_on(ign))
+        elif last is not None and not last["on"]:
+            self._schedule_close(last)
+        self._rebuild(announce=False)
+        await self._save()
 
     @callback
     def async_stop(self) -> None:
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
-        if self._end_timer:
-            self._end_timer()
-            self._end_timer = None
         if self._relabel_timer:
             self._relabel_timer()
             self._relabel_timer = None
-        for task in (*self._tasks, *([self._end_task] if self._end_task else [])):
+        for unsub in self._timers:
+            unsub()
+        self._timers.clear()
+        for task in self._tasks:
             task.cancel()
 
     async def _save(self) -> None:
@@ -221,124 +237,118 @@ class CarLogbook:
             "place": place,
         }
 
-    @staticmethod
-    def _freeze(snap: dict[str, Any]) -> dict[str, Any]:
-        return {**snap, "time": snap["time"].isoformat()}
-
-    @staticmethod
-    def _thaw(snap: dict[str, Any]) -> dict[str, Any]:
-        return {**snap, "time": datetime.fromisoformat(snap["time"])}
+    def _price_at(self, when: datetime) -> float:
+        """Pump price of the last fill-up before a time, else the fallback."""
+        price = self.fallback_price
+        for f in self.fillups:
+            if f.get("price_ppl") and datetime.fromisoformat(f["time"]) <= when:
+                price = float(f["price_ppl"])
+        return price
 
     @property
     def current_price_ppl(self) -> float:
-        """Latest known pump price: last fill-up, else the fallback."""
-        for f in reversed(self.fillups):
-            if f.get("price_ppl"):
-                return float(f["price_ppl"])
-        return self.fallback_price
+        return self._price_at(dt_util.utcnow())
 
-    # ----- ignition ------------------------------------------------------
+    # ----- ignition events -----------------------------------------------
+
+    @property
+    def _last_event(self) -> dict[str, Any] | None:
+        events = self.data["events"]
+        return events[-1] if events else None
+
+    def _record_event(self, on: bool) -> dict[str, Any]:
+        snap = self._snapshot()
+        st = self.hass.states.get(self.tracker)
+        event = {
+            **snap,
+            "id": uuid.uuid4().hex[:12],
+            "time": snap["time"].isoformat(),
+            "on": on,
+            "in_zone": core.in_zone(st.state if st else None),
+        }
+        self.data["events"].append(event)
+        if not on:
+            self._schedule_close(event)
+        return event
+
+    def _schedule_close(self, off: dict[str, Any]) -> None:
+        """Re-check after each possible delay: where the car parked may still update."""
+        elapsed = (dt_util.utcnow() - datetime.fromisoformat(off["time"])).total_seconds()
+        for delay in {self.end_delay, self.away_end_delay}:
+            remaining = delay - elapsed
+            if remaining >= 0:
+                self._timers.append(
+                    async_call_later(self.hass, timedelta(seconds=remaining + 1), self._close_check)
+                )
+
+    @callback
+    def _close_check(self, _now: datetime) -> None:
+        self._rebuild()
+        self._spawn(self._save())
 
     @callback
     def _ignition_changed(self, event: Event) -> None:
-        new = event.data.get("new_state")
-        value = _float(new)
+        value = _float(event.data.get("new_state"))
         if value is None:
             return
-        if self._ignition_on(value):
-            if self._end_timer:
-                self._end_timer()
-                self._end_timer = None
-            if self._end_task and self._awaiting_odometer:
-                # Restarted while the trip was still being closed: carry on with it.
-                self._end_task.cancel()
-                self._end_task = None
-                self._awaiting_odometer = False
-                return
-            if self.data["active"] is None:
-                self._spawn(self._begin_journey())
-        elif self.data["active"] is not None:
-            self._schedule_end()
-
-    def _schedule_end(self) -> None:
-        if self._end_timer or self._end_task:
+        on = self._ignition_on(value)
+        last = self._last_event
+        if (last is None and not on) or (last is not None and last["on"] == on):
             return
-        self._end_timer = async_call_later(self.hass, timedelta(seconds=self.end_delay), self._end_timer_fired)
+        recorded = self._record_event(on)
+        if on and (recorded["odometer_mi"] is None or recorded["fuel_pct"] is None):
+            _LOGGER.warning("Ignition on but odometer or fuel is unavailable; journey not tracked")
+        self._rebuild()
+        self._spawn(self._save())
 
     @callback
-    def _end_timer_fired(self, _now: datetime) -> None:
-        self._end_timer = None
-        self._end_task = self.hass.async_create_task(self._finish_journey())
-
-    async def _begin_journey(self) -> None:
-        snap = self._snapshot()
-        if snap["odometer_mi"] is None or snap["fuel_pct"] is None:
-            _LOGGER.warning("Ignition on but odometer or fuel is unavailable; journey not tracked")
+    def _odometer_changed(self, _event: Event) -> None:
+        """Mercedes sends the odometer late: the parked reading settles after switch-off."""
+        last = self._last_event
+        value = self._odometer_mi()
+        if last is None or last["on"] or value is None:
             return
-        snap["id"] = uuid.uuid4().hex[:12]
-        self.data["active"] = self._freeze(snap)
-        await self._save()
-        # The first fuel reading often arrives just after ignition: that is
-        # why fuel changes in the next few minutes still count as a fill-up.
-        rise = core.detect_fillup(self.data["last_fuel_pct"], snap["fuel_pct"], self.fillup_threshold)
-        if rise is not None:
-            await self._record_fillup(rise, snap["lat"], snap["lon"], snap["place"], snap["odometer_mi"])
-            self.data["active"]["fuel_pct"] = snap["fuel_pct"]
-            await self._save()
+        if last["odometer_mi"] is None or value > last["odometer_mi"]:
+            last["odometer_mi"] = value
+            self._rebuild()
+            self._spawn(self._save())
 
-    async def _finish_journey(self) -> None:
-        try:
-            active = self.data["active"]
-            if active is None:
-                return
-            start = self._thaw(active)
-            self._awaiting_odometer = True
-            try:
-                await self._wait_for_odometer(start["odometer_mi"])
-            finally:
-                self._awaiting_odometer = False
-            end = self._snapshot()
-            if end["odometer_mi"] is None or end["fuel_pct"] is None:
-                end["odometer_mi"] = end["odometer_mi"] or start["odometer_mi"]
-                end["fuel_pct"] = end["fuel_pct"] if end["fuel_pct"] is not None else start["fuel_pct"]
-            journey = core.build_journey(start, end, tank_litres=self.tank, price_ppl=self.current_price_ppl)
-            self.data["active"] = None
-            self.data["last_fuel_pct"] = end["fuel_pct"]
-            if journey["distance_mi"] >= MIN_JOURNEY_MILES:
-                self.journeys.append(journey)
-                self.hass.bus.async_fire(EVENT_JOURNEY, {"entry_id": self.entry.entry_id, **journey})
-                await self._log_to_logbook(journey)
-            await self._save()
-            if self._ignition_on(_float(self.hass.states.get(self.ignition))):
-                self._spawn(self._begin_journey())
-        finally:
-            if self._end_task is asyncio.current_task():
-                self._end_task = None
-
-    async def _wait_for_odometer(self, start_odometer: float) -> None:
-        """Mercedes pushes the odometer late: wait (bounded) for it to move."""
-        current = self._odometer_mi()
-        if current is not None and current > start_odometer:
+    @callback
+    def _parked_moved(self, _event: Event) -> None:
+        last = self._last_event
+        if last is None or last["on"]:
             return
-        moved = asyncio.Event()
+        lat, lon, place = self._location()
+        st = self.hass.states.get(self.tracker)
+        last.update(lat=lat, lon=lon, place=place, in_zone=core.in_zone(st.state if st else None))
+        self._rebuild()
+        self._spawn(self._save())
 
-        @callback
-        def _changed(_event: Event) -> None:
-            value = self._odometer_mi()
-            if value is not None and value > start_odometer:
-                moved.set()
-
-        @callback
-        def _timeout(_now: datetime) -> None:
-            moved.set()
-
-        unsub = async_track_state_change_event(self.hass, [self.odometer], _changed)
-        unsub_timer = async_call_later(self.hass, timedelta(seconds=ODOMETER_WAIT_SECONDS), _timeout)
-        try:
-            await moved.wait()
-        finally:
-            unsub()
-            unsub_timer()
+    def _rebuild(self, announce: bool = True) -> None:
+        """Rebuild journeys from the ignition events with the current delays."""
+        built, open_start = core.build_journeys(
+            self.data["events"],
+            zone_delay_s=self.end_delay,
+            away_delay_s=self.away_end_delay,
+            now=dt_util.utcnow(),
+            tank_litres=self.tank,
+            price_at=self._price_at,
+            min_miles=MIN_JOURNEY_MILES,
+        )
+        deleted = set(self.data["deleted"])
+        purposes = self.data["purposes"]
+        known = {j["id"] for j in self.data["journeys"]}
+        journeys = []
+        for j in built:
+            if j["id"] in deleted:
+                continue
+            j["purpose"] = purposes.get(j["id"], "private")
+            journeys.append(j)
+            if announce and j["id"] not in known:
+                self.hass.bus.async_fire(EVENT_JOURNEY, {"entry_id": self.entry.entry_id, **j})
+                self._spawn(self._log_to_logbook(j))
+        self.data["journeys"] = journeys
+        self.data["active"] = open_start
 
     async def _log_to_logbook(self, j: dict[str, Any]) -> None:
         when = dt_util.as_local(datetime.fromisoformat(j["start"])).strftime("%d %b %H:%M")
@@ -360,24 +370,25 @@ class CarLogbook:
         value = _float(event.data.get("new_state"))
         if value is None:
             return
-        active = self.data["active"]
-        if active is None:
-            rise = core.detect_fillup(self.data["last_fuel_pct"], value, self.fillup_threshold)
-            self.data["last_fuel_pct"] = value
-            if rise is not None:
-                lat, lon, place = self._location()
-                self._spawn(self._record_fillup(rise, lat, lon, place, self._odometer_mi()))
-            else:
-                self._spawn(self._save())
+        rise = core.detect_fillup(self.data["last_fuel_pct"], value, self.fillup_threshold)
+        self.data["last_fuel_pct"] = value
+        last = self._last_event
+        if last is not None and not last["on"] and (last["fuel_pct"] is None or value < last["fuel_pct"]):
+            last["fuel_pct"] = value
+        if rise is None:
+            self._spawn(self._save())
             return
-        started = datetime.fromisoformat(active["time"])
-        if (dt_util.utcnow() - started).total_seconds() <= FILLUP_WINDOW_SECONDS:
-            rise = core.detect_fillup(active["fuel_pct"], value, self.fillup_threshold)
-            if rise is not None:
-                active["fuel_pct"] = value
-                self._spawn(
-                    self._record_fillup(rise, active.get("lat"), active.get("lon"), active.get("place", "Unknown"), active["odometer_mi"])
-                )
+        if last is not None and last["on"]:
+            # The first reading after ignition often shows a fill-up at the pump.
+            started = datetime.fromisoformat(last["time"])
+            if (dt_util.utcnow() - started).total_seconds() > FILLUP_WINDOW_SECONDS:
+                self._spawn(self._save())
+                return
+            last["fuel_pct"] = value
+            self._spawn(self._record_fillup(rise, last.get("lat"), last.get("lon"), last.get("place", "Unknown"), last["odometer_mi"]))
+            return
+        lat, lon, place = self._location()
+        self._spawn(self._record_fillup(rise, lat, lon, place, self._odometer_mi()))
 
     async def _record_fillup(
         self, rise_pct: float, lat: float | None, lon: float | None, place: str, odometer: float | None
@@ -559,22 +570,26 @@ class CarLogbook:
         By default only places stored as coordinates are touched. With relabel_all,
         every place is worked out again, so renamed or removed zones are reflected too.
         """
-        journeys = fillups = 0
-        for j in self.journeys:
-            changed = False
-            for end in ("start", "end"):
-                key = f"{end}_place"
-                new = self._place_for(j.get(f"{end}_lat"), j.get(f"{end}_lon"), relabel_all, j.get(key))
-                if new is not None:
-                    j[key] = new
-                    changed = True
-            journeys += changed
+        before = {j["id"]: (j["start_place"], j["end_place"]) for j in self.journeys}
+        events_changed = False
+        for e in self.data["events"]:
+            new = self._place_for(e.get("lat"), e.get("lon"), relabel_all, e.get("place"))
+            if new is not None:
+                e["place"] = new
+                e["in_zone"] = not core.is_unnamed_place(new)
+                events_changed = True
+        if events_changed:
+            self._rebuild(announce=False)
+        journeys = sum(
+            1 for j in self.journeys if j["id"] in before and before[j["id"]] != (j["start_place"], j["end_place"])
+        )
+        fillups = 0
         for f in self.fillups:
             new = self._place_for(f.get("lat"), f.get("lon"), relabel_all, f.get("place"))
             if new is not None:
                 f["place"] = new
                 fillups += 1
-        if journeys or fillups:
+        if events_changed or fillups:
             _LOGGER.info("Relabelled places on %s journeys and %s fill-ups", journeys, fillups)
             await self._save()
         return {"journeys_updated": journeys, "fillups_updated": fillups}
@@ -586,17 +601,18 @@ class CarLogbook:
         for j in self.journeys:
             if j["id"] == journey_id:
                 j["purpose"] = purpose
+                self.data["purposes"][journey_id] = purpose
                 await self._save()
                 return True
         return False
 
     async def async_delete_journey(self, journey_id: str) -> bool:
-        before = len(self.journeys)
-        self.data["journeys"] = [j for j in self.journeys if j["id"] != journey_id]
-        if len(self.journeys) != before:
-            await self._save()
-            return True
-        return False
+        if not any(j["id"] == journey_id for j in self.journeys):
+            return False
+        self.data["deleted"].append(journey_id)
+        self._rebuild(announce=False)
+        await self._save()
+        return True
 
     async def async_correct_fillup_price(self, fillup_id: str, price_ppl: float) -> bool:
         for f in self.fillups:
@@ -604,6 +620,7 @@ class CarLogbook:
                 f["price_ppl"] = price_ppl
                 f["price_source"] = "manual"
                 f["cost"] = round(f["litres"] * price_ppl / 100, 2)
+                self._rebuild(announce=False)
                 await self._save()
                 return True
         return False

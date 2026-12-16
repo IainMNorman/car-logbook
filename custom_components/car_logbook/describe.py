@@ -26,6 +26,10 @@ Logs every journey from the car's ignition, odometer, fuel level and tracker, an
 distance, journeys, fuel used, fuel cost, economy (UK mpg) and cost per mile by day, week,
 month and year. Distances are miles, money is GBP, fuel prices are pence per litre.
 
+Journeys are built from stored ignition on/off events: a stop shorter than the end delay
+(one for home and zones, a longer one elsewhere) stays part of the trip. Journeys with
+`estimated: true` cover odometer miles gained with no ignition events.
+
 ## Entities
 `entities` maps each feature to its entity_id in this install. Ids can carry a `_2` suffix
 when another entity already had the name, so always use the ids from `entities`.

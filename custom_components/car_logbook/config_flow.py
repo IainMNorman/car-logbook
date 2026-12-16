@@ -11,6 +11,7 @@ from homeassistant.helpers import selector
 from .const import (
     CONF_CLIENT_ID,
     CONF_CLIENT_SECRET,
+    CONF_AWAY_END_DELAY,
     CONF_END_DELAY,
     CONF_FALLBACK_PRICE,
     CONF_FILLUP_THRESHOLD,
@@ -24,6 +25,7 @@ from .const import (
     CONF_RADIUS,
     CONF_TANK,
     CONF_TRACKER,
+    DEFAULT_AWAY_END_DELAY,
     DEFAULT_END_DELAY,
     DEFAULT_FALLBACK_PRICE,
     DEFAULT_FILLUP_THRESHOLD,
@@ -60,7 +62,8 @@ def _settings_schema(defaults: dict[str, Any]) -> dict[Any, Any]:
             selector.SelectSelectorConfig(options=FUEL_TYPES, mode=selector.SelectSelectorMode.DROPDOWN)
         ),
         vol.Required(CONF_IGNITION_ON_ABOVE, **d(CONF_IGNITION_ON_ABOVE, DEFAULT_IGNITION_ON_ABOVE)): _num(0, 10, 1),
-        vol.Required(CONF_END_DELAY, **d(CONF_END_DELAY, DEFAULT_END_DELAY)): _num(0, 900, 10, "s"),
+        vol.Required(CONF_END_DELAY, **d(CONF_END_DELAY, DEFAULT_END_DELAY)): _num(0, 3600, 10, "s"),
+        vol.Required(CONF_AWAY_END_DELAY, **d(CONF_AWAY_END_DELAY, DEFAULT_AWAY_END_DELAY)): _num(0, 14400, 60, "s"),
         vol.Required(CONF_FILLUP_THRESHOLD, **d(CONF_FILLUP_THRESHOLD, DEFAULT_FILLUP_THRESHOLD)): _num(1, 50, 1, "%"),
         vol.Required(CONF_RADIUS, **d(CONF_RADIUS, DEFAULT_RADIUS)): _num(50, 2000, 50, "m"),
         vol.Required(CONF_LEASE, **d(CONF_LEASE, False)): selector.BooleanSelector(),
