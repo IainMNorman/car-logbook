@@ -39,6 +39,18 @@ class BuildJourneys(unittest.TestCase):
         self.assertEqual((j["distance_mi"], j["duration_min"], j["id"]), (120, 140, "e0on"))
         self.assertEqual(j["end_place"], "Home")
 
+    def test_stops_are_listed(self):
+        events = [ev(0, True, 100, zone=True), ev(60, False, 160, place="Toddington Services"), ev(80, True, 160),
+                  ev(140, False, 220, place="Leicester"), ev(150, True, 220), ev(200, False, 260, zone=True)]
+        j = build(events)[0][0]
+        self.assertEqual([(s["place"], s["minutes"]) for s in j["stops"]], [("Toddington Services", 20), ("Leicester", 10)])
+        self.assertEqual(j["stops"][0]["arrive"], events[1]["time"])
+        self.assertEqual(j["stops"][0]["leave"], events[2]["time"])
+
+    def test_no_stops_on_a_direct_trip(self):
+        events = [ev(0, True, 100), ev(30, False, 120)]
+        self.assertEqual(build(events)[0][0]["stops"], [])
+
     def test_long_stop_away_splits(self):
         events = [ev(0, True, 100), ev(30, False, 120), ev(90, True, 120), ev(120, False, 140)]
         self.assertEqual(len(build(events)[0]), 2)

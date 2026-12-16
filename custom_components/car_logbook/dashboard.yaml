@@ -83,6 +83,10 @@ button_card_templates:
           .stop { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 12px; align-items: center; height: 20px; }
           .dot { width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--primary-color); }
           .dot.end { background: var(--primary-color); }
+          .dot.mid { width: 6px; height: 6px; justify-self: center; border: 0; background: ${tint('primary', 70)}; }
+          .stop.mid { height: 16px; }
+          .stop.mid .place, .stop.mid .time { font-size: 12px; color: var(--secondary-text-color); }
+          .stop.mid .wait { opacity: .7; }
           .est .dot { border-color: var(--amber-color); }
           .est .dot.end { background: var(--amber-color); }
           .place { font-size: 14px; color: var(--primary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -112,6 +116,7 @@ button_card_templates:
           out += `<div class="trip${j.estimated ? ' est' : ''}">
             <div class="route">
               <div class="stop"><span class="dot"></span><span class="place">${esc(j.start_place)}</span><span class="time">${hm(s)}</span></div>
+              ${(j.stops || []).map(st => `<div class="stop mid"><span class="dot mid"></span><span class="place">${esc(st.place)} <span class="wait">· ${dur(st.minutes)}</span></span><span class="time">${hm(new Date(st.arrive))}</span></div>`).join('')}
               <div class="stop"><span class="dot end"></span><span class="place">${esc(j.end_place)}</span><span class="time">${hm(e)}</span></div>
             </div>
             <div class="stats">

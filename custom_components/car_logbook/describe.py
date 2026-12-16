@@ -27,7 +27,7 @@ distance, journeys, fuel used, fuel cost, economy (UK mpg) and cost per mile by 
 month and year. Distances are miles, money is GBP, fuel prices are pence per litre.
 
 Journeys are built from stored ignition on/off events: a stop shorter than the end delay
-(one for home and zones, a longer one elsewhere) stays part of the trip. Journeys with
+(one for home and zones, a longer one elsewhere) stays part of the trip and is listed in its `stops` (place, arrive, leave, minutes). Journeys with
 `estimated: true` cover odometer miles gained with no ignition events; replace one with
 add_journey. Places outside zones are named by a petrol station within 250 m, else the
 nearest town (bundled list, offline), else coordinates.

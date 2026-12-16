@@ -414,23 +414,30 @@ def build_journeys(
     def usable(e: dict[str, Any]) -> bool:
         return e.get("odometer_mi") is not None and e.get("fuel_pct") is not None
 
-    groups: list[tuple[dict[str, Any], dict[str, Any], float]] = []
+    groups: list[tuple[dict[str, Any], dict[str, Any], float, list[dict[str, Any]]]] = []
     start: dict[str, Any] | None = None
     leg: dict[str, Any] | None = None
     off: dict[str, Any] | None = None
     burned = 0.0  # summed per leg, so a fill-up during a stop is not netted off
+    stops: list[dict[str, Any]] = []
     for e in sorted((e for e in events if usable(e)), key=t):
         if e["on"]:
             if start is None:
-                start, leg, off, burned = e, e, None, 0.0
+                start, leg, off, burned, stops = e, e, None, 0.0, []
             elif off is not None:
                 if (t(e) - t(off)).total_seconds() < delay(off):
                     # Fuel that dropped while "parked" was burned on driving we never saw.
                     burned += fuel_used_litres(off["fuel_pct"], e["fuel_pct"], tank_litres)
+                    stops.append({
+                        "place": off.get("place"),
+                        "arrive": off["time"],
+                        "leave": e["time"],
+                        "minutes": round((t(e) - t(off)).total_seconds() / 60),
+                    })
                     leg, off = e, None
                 else:
-                    groups.append((start, off, burned))
-                    start, leg, off, burned = e, e, None, 0.0
+                    groups.append((start, off, burned, stops))
+                    start, leg, off, burned, stops = e, e, None, 0.0, []
         elif start is not None and off is None:
             off = e
             burned += fuel_used_litres(leg["fuel_pct"], e["fuel_pct"], tank_litres)
@@ -439,14 +446,14 @@ def build_journeys(
         if off is None or (now - t(off)).total_seconds() < delay(off):
             open_start = start
         else:
-            groups.append((start, off, burned))
+            groups.append((start, off, burned, stops))
 
     def snap(e: dict[str, Any]) -> dict[str, Any]:
         return {**e, "time": t(e)}
 
     journeys: list[dict[str, Any]] = []
     prev_off: dict[str, Any] | None = None
-    for s, o, litres in groups + ([(open_start, None, 0.0)] if open_start else []):
+    for s, o, litres, legs_stops in groups + ([(open_start, None, 0.0, [])] if open_start else []):
         if prev_off is not None and s["odometer_mi"] - prev_off["odometer_mi"] >= GAP_MIN_MILES:
             gap = build_journey(snap(prev_off), snap(s), tank_litres=tank_litres, price_ppl=price_at(t(prev_off)))
             gap.update(id=f"{s['id']}-gap", estimated=True)
@@ -456,6 +463,7 @@ def build_journeys(
         j = build_journey(snap(s), snap(o), tank_litres=tank_litres, price_ppl=price_at(t(s)))
         j["litres"] = round(litres, 2)
         j["cost"] = round(litres * j["price_ppl"] / 100, 2)
+        j["stops"] = legs_stops
         if j["distance_mi"] >= min_miles:
             journeys.append(j)
         prev_off = o
