@@ -303,3 +303,46 @@ async def test_total_sensors_accumulate(hass: HomeAssistant):
     assert float(hass.states.get("sensor.car_total_distance").state) == 12.3
     assert hass.states.get("sensor.car_total_journeys").state == "1"
     assert hass.states.get("sensor.car_total_distance").attributes["state_class"] == "total_increasing"
+
+
+async def test_restart_while_closing_continues_trip(hass: HomeAssistant):
+    # 6 Dec: short hop, off, end timer fires, restarted before the late odometer arrived.
+    _, lb = await _setup(hass)
+    hass.states.async_set(IGN, 4)
+    await hass.async_block_till_done()
+    hass.states.async_set(IGN, 0)
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
+    await asyncio.sleep(0.05)
+    assert lb._awaiting_odometer
+    hass.states.async_set(IGN, 4)
+    await hass.async_block_till_done()
+    assert lb.data["active"] is not None and lb.journeys == []
+
+    hass.states.async_set(ODO, 593.0, {"unit_of_measurement": "mi"})
+    await hass.async_block_till_done()
+    assert lb.journeys == []
+    hass.states.async_set(IGN, 0)
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=400))
+    await hass.async_block_till_done()
+    assert len(lb.journeys) == 1
+    assert lb.journeys[0]["distance_mi"] == 21.0
+    assert lb.data["active"] is None
+
+
+async def test_running_after_close_starts_new_trip(hass: HomeAssistant):
+    _, lb = await _setup(hass)
+    hass.states.async_set(IGN, 4)
+    await hass.async_block_till_done()
+    hass.states.async_set(ODO, 580.0, {"unit_of_measurement": "mi"})
+    hass.states.async_set(IGN, 0)
+    await hass.async_block_till_done()
+    # Ignition is on again by the time the close runs, but no state change reached us.
+    hass.states.async_set(IGN, 4, force_update=False)
+    lb._unsubs[0]()
+    await _finish(hass)
+    assert len(lb.journeys) == 1
+    assert lb.data["active"] is not None
+    assert lb.data["active"]["odometer_mi"] == 580.0
+

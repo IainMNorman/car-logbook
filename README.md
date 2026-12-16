@@ -8,7 +8,7 @@ It is built for Mercedes-Benz cars connected through [MercedesME 2020 (`mbapi202
 
 ## What it does
 
-- **Journeys:** starts when the ignition turns on and ends once it has been off for a delay (default 60 s). It waits up to 5 minutes for a late odometer update, then records start and end time, distance, duration, fuel used, estimated cost, start and end place (zone name, otherwise coordinates) and a purpose tag (private, business or commute).
+- **Journeys:** starts when the ignition turns on and ends once it has been off for a delay (default 5 minutes), so short stops stay part of one trip. It waits up to 5 minutes for a late odometer update, then records start and end time, distance, duration, fuel used, estimated cost, start and end place (zone name, otherwise coordinates) and a purpose tag (private, business or commute).
 - **Fill-ups:** a rise in fuel level of 5 points or more counts as a fill-up, whether the car is parked or it happens in the first minutes after you start it. The place is the car's position at that moment.
 - **Real pump prices (optional):** with free UK Government **Fuel Finder** credentials, a fill-up is priced at the nearest station's published price instead of your fallback price.
 - **Nearest five stations (optional):** five map points and a cheapest-price sensor, refreshed as the car moves.
@@ -68,7 +68,7 @@ HACS > search and download **apexcharts-card** and **config-template-card**, the
 | Fallback fuel price | Pence per litre, used when no real price is available. |
 | Fuel type | E10, E5, B7_STANDARD, B7_PREMIUM, B10 or HVO. Used for price lookups. |
 | Ignition counts as on above | Default `1`. See below. |
-| Journey ends after ignition off for | Seconds, default 60. |
+| Journey ends after ignition off for | Seconds, default 300. |
 | Fill-up detected at fuel rise of | Percentage points, default 5. |
 | Station search radius | Metres for pricing a fill-up, default 400. |
 | Track a lease mileage allowance | Optional. Adds the lease entities below. |

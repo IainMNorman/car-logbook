@@ -94,6 +94,7 @@ class CarLogbook:
         self._unsubs: list[Callable[[], None]] = []
         self._end_timer: Callable[[], None] | None = None
         self._end_task: asyncio.Task | None = None
+        self._awaiting_odometer = False
         self._tasks: set[asyncio.Task] = set()
         self.nearby: list[dict[str, Any]] = []
         self._nearby_at: datetime | None = None
@@ -222,6 +223,12 @@ class CarLogbook:
             if self._end_timer:
                 self._end_timer()
                 self._end_timer = None
+            if self._end_task and self._awaiting_odometer:
+                # Restarted while the trip was still being closed: carry on with it.
+                self._end_task.cancel()
+                self._end_task = None
+                self._awaiting_odometer = False
+                return
             if self.data["active"] is None:
                 self._spawn(self._begin_journey())
         elif self.data["active"] is not None:
@@ -259,7 +266,11 @@ class CarLogbook:
             if active is None:
                 return
             start = self._thaw(active)
-            await self._wait_for_odometer(start["odometer_mi"])
+            self._awaiting_odometer = True
+            try:
+                await self._wait_for_odometer(start["odometer_mi"])
+            finally:
+                self._awaiting_odometer = False
             end = self._snapshot()
             if end["odometer_mi"] is None or end["fuel_pct"] is None:
                 end["odometer_mi"] = end["odometer_mi"] or start["odometer_mi"]
@@ -272,8 +283,11 @@ class CarLogbook:
                 self.hass.bus.async_fire(EVENT_JOURNEY, {"entry_id": self.entry.entry_id, **journey})
                 await self._log_to_logbook(journey)
             await self._save()
+            if self._ignition_on(_float(self.hass.states.get(self.ignition))):
+                self._spawn(self._begin_journey())
         finally:
-            self._end_task = None
+            if self._end_task is asyncio.current_task():
+                self._end_task = None
 
     async def _wait_for_odometer(self, start_odometer: float) -> None:
         """Mercedes pushes the odometer late: wait (bounded) for it to move."""
