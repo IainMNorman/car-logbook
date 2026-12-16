@@ -74,3 +74,13 @@ correct_fillup_price:
       selector:
         config_entry:
           integration: car_logbook
+relabel_places:
+  fields:
+    relabel_all:
+      default: false
+      selector:
+        boolean:
+    entry_id:
+      selector:
+        config_entry:
+          integration: car_logbook

@@ -50,6 +50,9 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         if not await _logbook(hass, call).async_correct_fillup_price(call.data["fillup_id"], call.data["price_ppl"]):
             raise ServiceValidationError("Fill-up not found")
 
+    async def relabel_places(call: ServiceCall) -> dict:
+        return await _logbook(hass, call).async_relabel_places(call.data["relabel_all"])
+
     async def describe(call: ServiceCall) -> dict:
         return await async_describe(hass, _logbook(hass, call))
 
@@ -82,6 +85,11 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.services.async_register(
         DOMAIN, "correct_fillup_price", correct_fillup_price,
         vol.Schema({**ENTRY_FIELD, vol.Required("fillup_id"): cv.string, vol.Required("price_ppl"): vol.Coerce(float)}),
+    )
+    hass.services.async_register(
+        DOMAIN, "relabel_places", relabel_places,
+        vol.Schema({**ENTRY_FIELD, vol.Optional("relabel_all", default=False): cv.boolean}),
+        supports_response=SupportsResponse.OPTIONAL,
     )
     return True
 

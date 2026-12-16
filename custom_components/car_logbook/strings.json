@@ -283,6 +283,20 @@
           "description": "Which car, as a Car Logbook config entry. Omit when there is only one car."
         }
       }
+    },
+    "relabel_places": {
+      "name": "Relabel places",
+      "description": "Name stored journey start and end points and fill-ups from your current zones. Runs by itself when a zone is added or changed; call it yourself to redo everything.",
+      "fields": {
+        "relabel_all": {
+          "name": "Relabel all",
+          "description": "Work out every place again, not just those stored as coordinates. Use after renaming or removing a zone."
+        },
+        "entry_id": {
+          "name": "Car",
+          "description": "Which car, as a Car Logbook config entry. Omit when there is only one car."
+        }
+      }
     }
   }
 }

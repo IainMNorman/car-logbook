@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta, tzinfo
 from typing import Any, Iterable
@@ -33,6 +34,19 @@ def place_label(tracker_state: str | None, lat: float | None, lon: float | None)
     if lat is None or lon is None:
         return "Unknown"
     return f"{lat:.4f}, {lon:.4f}"
+
+
+_COORD_LABEL = re.compile(r"^-?\d+\.\d{4}, -?\d+\.\d{4}$")
+
+
+def is_unnamed_place(label: str | None) -> bool:
+    """True for a place stored as coordinates or Unknown, i.e. not in a zone."""
+    return not label or label == "Unknown" or bool(_COORD_LABEL.match(label))
+
+
+def zone_label(zone_entity_id: str, zone_name: str) -> str:
+    """The label a tracker in this zone would have produced (home zone reports 'home')."""
+    return place_label("home" if zone_entity_id == "zone.home" else zone_name, None, None)
 
 
 def fuel_used_litres(start_pct: float, end_pct: float, tank_litres: float) -> float:

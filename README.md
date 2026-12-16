@@ -166,8 +166,13 @@ Distances are shown in miles on purpose (no device class, so HA does not convert
 | `car_logbook.set_purpose` | Tag a journey private, business or commute. |
 | `car_logbook.delete_journey` | Remove a journey. |
 | `car_logbook.correct_fillup_price` | Set a fill-up's price and recalculate its cost. |
+| `car_logbook.relabel_places` | Name stored places from your current zones (see below). |
 
 All take an optional `entry_id` if you track more than one car. The get services are a simple way to export your data as JSON.
+
+### Zones and old journeys
+
+A place is stored as a zone name if the car was in a zone, otherwise as coordinates. When you add, move or resize a zone, Car Logbook names any stored journey ends and fill-ups that fall inside it, about 10 seconds after the change and again at each start-up. Only places stored as coordinates are changed. After renaming or removing a zone, call `car_logbook.relabel_places` with `relabel_all: true` to work every place out again.
 
 ## Events
 
