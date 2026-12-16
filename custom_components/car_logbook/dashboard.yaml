@@ -63,13 +63,15 @@ button_card_templates:
             this._clStamp = stamp;
             hass.connection.sendMessagePromise({type: 'call_service', domain: 'car_logbook', service: 'get_journeys',
               service_data: {limit: 100000, ...(variables.entry_id ? {entry_id: variables.entry_id} : {})}, return_response: true})
-              .then(r => { this._clAll = r.response.journeys; this.requestUpdate(); })
-              .catch(e => { this._clError = e.message || String(e); this.requestUpdate(); });
+              .then(r => { this._clAll = r.response.journeys; fill(list(this._clAll)); })
+              .catch(e => { fill(`<div class="empty">Could not load journeys: ${esc(e.message || e)}</div>`); });
           }
           rows = this._clAll;
         } else {
           rows = (entity?.attributes?.journeys || []).slice(0, variables.limit);
         }
+        // button-card does not redraw on request, so the fetched list is put in place directly.
+        const fill = html => { const el = this.shadowRoot && this.shadowRoot.querySelector('#cl-all'); if (el) el.outerHTML = html; };
         const tint = (c, p) => `color-mix(in srgb, var(--${c}-color) ${p}%, transparent)`;
         const css = `<style>
           .day { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--secondary-text-color); padding: 16px 16px 4px; }
@@ -101,13 +103,13 @@ button_card_templates:
           .tag.estimated { background: ${tint('amber', 18)}; color: var(--amber-color); }
           .empty { padding: 16px; color: var(--secondary-text-color); }
         </style>`;
-        if (!rows) return css + `<div class="empty">${this._clError ? 'Could not load journeys: ' + esc(this._clError) : 'Loading journeys…'}</div>`;
-        if (!rows.length) return css + '<div class="empty">No journeys yet</div>';
         const thisYear = new Date().getFullYear();
         const day = d => d.toLocaleDateString('en-GB', {weekday: 'long', day: 'numeric', month: 'short', ...(d.getFullYear() !== thisYear ? {year: 'numeric'} : {})});
         const hm = d => d.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
         const dur = m => m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m} min`;
-        let out = css, last = '';
+        const list = rows => {
+        if (!rows.length) return '<div class="empty">No journeys yet</div>';
+        let out = '', last = '';
         for (const j of rows) {
           const s = new Date(j.start), e = new Date(j.end), d = day(s);
           if (d !== last) { out += `<div class="day">${d}</div>`; last = d; }
@@ -126,6 +128,8 @@ button_card_templates:
           </div>`;
         }
         return out;
+        };
+        return css + (rows ? list(rows) : '<div id="cl-all" class="empty">Loading journeys…</div>');
         ]]]
   car_logbook_fillups:
     template: car_logbook_list
