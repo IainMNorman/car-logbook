@@ -346,3 +346,71 @@ async def test_running_after_close_starts_new_trip(hass: HomeAssistant):
     assert lb.data["active"] is not None
     assert lb.data["active"]["odometer_mi"] == 580.0
 
+ZONE = "zone.supermarket"
+ZONE_ATTRS = {"latitude": 51.7, "longitude": -0.3, "radius": 200, "friendly_name": "Supermarket", "passive": False}
+
+
+async def _journey_to(hass, lat=51.7, lon=-0.3):
+    hass.states.async_set(IGN, 4)
+    await hass.async_block_till_done()
+    hass.states.async_set(ODO, 584.3, {"unit_of_measurement": "mi"})
+    hass.states.async_set(TRK, "not_home", {"latitude": lat, "longitude": lon})
+    hass.states.async_set(IGN, 0)
+    await hass.async_block_till_done()
+    await _finish(hass)
+
+
+async def test_relabel_service(hass: HomeAssistant):
+    _, lb = await _setup(hass)
+    await _journey_to(hass)
+    assert lb.journeys[0]["end_place"] == "51.7000, -0.3000"
+
+    hass.states.async_set(ZONE, "0", ZONE_ATTRS)
+    resp = await hass.services.async_call(DOMAIN, "relabel_places", {}, blocking=True, return_response=True)
+    assert resp == {"journeys_updated": 1, "fillups_updated": 0}
+    assert lb.journeys[0]["end_place"] == "Supermarket"
+    assert lb.journeys[0]["start_place"] == "Home"  # named places are left alone
+
+
+async def test_relabel_when_zone_added(hass: HomeAssistant):
+    _, lb = await _setup(hass)
+    await _journey_to(hass)
+    hass.states.async_set(ZONE, "0", ZONE_ATTRS)
+    await hass.async_block_till_done()
+    assert lb.journeys[0]["end_place"] == "51.7000, -0.3000"  # debounced
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=120))
+    await hass.async_block_till_done()
+    assert lb.journeys[0]["end_place"] == "Supermarket"
+
+
+async def test_occupancy_change_does_not_relabel(hass: HomeAssistant):
+    _, lb = await _setup(hass)
+    hass.states.async_set(ZONE, "0", ZONE_ATTRS)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=120))
+    await hass.async_block_till_done()
+    assert lb._relabel_timer is None
+    hass.states.async_set(ZONE, "1", ZONE_ATTRS)
+    await hass.async_block_till_done()
+    assert lb._relabel_timer is None
+
+
+async def test_relabel_all_after_rename(hass: HomeAssistant):
+    _, lb = await _setup(hass)
+    hass.states.async_set(ZONE, "0", ZONE_ATTRS)
+    await _journey_to(hass)
+    await hass.services.async_call(DOMAIN, "relabel_places", {}, blocking=True, return_response=True)
+    assert lb.journeys[0]["end_place"] == "Supermarket"
+
+    hass.states.async_set(ZONE, "0", {**ZONE_ATTRS, "friendly_name": "Tesco"})
+    await hass.services.async_call(DOMAIN, "relabel_places", {}, blocking=True, return_response=True)
+    assert lb.journeys[0]["end_place"] == "Supermarket"  # default leaves named places
+    await hass.services.async_call(
+        DOMAIN, "relabel_places", {"relabel_all": True}, blocking=True, return_response=True
+    )
+    assert lb.journeys[0]["end_place"] == "Tesco"
+
+    hass.states.async_remove(ZONE)
+    await hass.services.async_call(
+        DOMAIN, "relabel_places", {"relabel_all": True}, blocking=True, return_response=True
+    )
+    assert lb.journeys[0]["end_place"] == "51.7000, -0.3000"

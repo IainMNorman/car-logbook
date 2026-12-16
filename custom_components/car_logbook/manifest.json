@@ -3,11 +3,12 @@
   "name": "Car Logbook",
   "codeowners": [],
   "config_flow": true,
+  "dependencies": ["zone"],
   "after_dependencies": ["logbook", "mbapi2020"],
   "documentation": "https://github.com/IainMNorman/car-logbook",
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/IainMNorman/car-logbook/issues",
   "requirements": [],
-  "version": "0.5.1"
+  "version": "0.6.0"
 }

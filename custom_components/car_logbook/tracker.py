@@ -8,6 +8,8 @@ from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.components.zone import async_active_zone
+from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
@@ -15,6 +17,7 @@ from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -51,12 +54,25 @@ from .const import (
     NEARBY_MIN_MOVE_M,
     NEARBY_REFRESH_SECONDS,
     ODOMETER_WAIT_SECONDS,
+    RELABEL_DELAY_SECONDS,
     SIGNAL_UPDATED,
     STORAGE_VERSION,
 )
 from .fuel_finder import FuelFinderClient, FuelFinderError
 
 _LOGGER = logging.getLogger(__name__)
+
+
+_ZONE_KEYS = ("latitude", "longitude", "radius", "friendly_name", "passive")
+
+
+@callback
+def _zone_changed_filter(event_data: dict[str, Any]) -> bool:
+    """A zone was added, moved, resized or renamed (not just its occupancy count)."""
+    if not event_data["entity_id"].startswith("zone.") or event_data["new_state"] is None:
+        return False
+    old, new = event_data["old_state"], event_data["new_state"]
+    return old is None or any(old.attributes.get(k) != new.attributes.get(k) for k in _ZONE_KEYS)
 
 
 def _float(state: Any) -> float | None:
@@ -93,6 +109,7 @@ class CarLogbook:
         self.data: dict[str, Any] = {"journeys": [], "fillups": [], "last_fuel_pct": None, "active": None}
         self._unsubs: list[Callable[[], None]] = []
         self._end_timer: Callable[[], None] | None = None
+        self._relabel_timer: Callable[[], None] | None = None
         self._end_task: asyncio.Task | None = None
         self._awaiting_odometer = False
         self._tasks: set[asyncio.Task] = set()
@@ -130,6 +147,12 @@ class CarLogbook:
         self._unsubs.append(
             async_track_state_change_event(self.hass, [self.fuel], self._fuel_changed)
         )
+        self._unsubs.append(
+            self.hass.bus.async_listen(
+                EVENT_STATE_CHANGED, self._zone_changed, event_filter=_zone_changed_filter
+            )
+        )
+        self._unsubs.append(async_at_started(self.hass, self._started))
         if self.client:
             self._unsubs.append(
                 async_track_state_change_event(self.hass, [self.tracker], self._tracker_moved)
@@ -153,6 +176,9 @@ class CarLogbook:
         if self._end_timer:
             self._end_timer()
             self._end_timer = None
+        if self._relabel_timer:
+            self._relabel_timer()
+            self._relabel_timer = None
         for task in (*self._tasks, *([self._end_task] if self._end_task else [])):
             task.cancel()
 
@@ -491,6 +517,67 @@ class CarLogbook:
 
     def report(self, period: str) -> list[dict[str, Any]]:
         return core.aggregate(self.journeys, self.fillups, period, dt_util.get_default_time_zone())
+
+    # ----- zone labels -----------------------------------------------------
+
+    async def _started(self, _hass: HomeAssistant) -> None:
+        # Catches zones added while HA was down or before this version.
+        await self.async_relabel_places()
+
+    @callback
+    def _zone_changed(self, _event: Event) -> None:
+        # Debounced: zone edits and startup arrive in bursts.
+        if self._relabel_timer:
+            self._relabel_timer()
+        self._relabel_timer = async_call_later(
+            self.hass, timedelta(seconds=RELABEL_DELAY_SECONDS), self._relabel_timer_fired
+        )
+
+    @callback
+    def _relabel_timer_fired(self, _now: datetime) -> None:
+        self._relabel_timer = None
+        self._spawn(self.async_relabel_places())
+
+    def _place_for(self, lat: float | None, lon: float | None, relabel_all: bool, current: str | None) -> str | None:
+        """New label for a stored point, or None to leave it alone."""
+        if lat is None or lon is None:
+            return None
+        if not relabel_all and not core.is_unnamed_place(current):
+            return None
+        zone = async_active_zone(self.hass, lat, lon)
+        if zone is not None:
+            label = core.zone_label(zone.entity_id, zone.name)
+        elif relabel_all:
+            label = core.place_label(None, lat, lon)
+        else:
+            return None
+        return label if label != current else None
+
+    async def async_relabel_places(self, relabel_all: bool = False) -> dict[str, int]:
+        """Name stored journey ends and fill-ups from the current zones.
+
+        By default only places stored as coordinates are touched. With relabel_all,
+        every place is worked out again, so renamed or removed zones are reflected too.
+        """
+        journeys = fillups = 0
+        for j in self.journeys:
+            changed = False
+            for end in ("start", "end"):
+                key = f"{end}_place"
+                new = self._place_for(j.get(f"{end}_lat"), j.get(f"{end}_lon"), relabel_all, j.get(key))
+                if new is not None:
+                    j[key] = new
+                    changed = True
+            journeys += changed
+        for f in self.fillups:
+            new = self._place_for(f.get("lat"), f.get("lon"), relabel_all, f.get("place"))
+            if new is not None:
+                f["place"] = new
+                fillups += 1
+        if journeys or fillups:
+            _LOGGER.info("Relabelled places on %s journeys and %s fill-ups", journeys, fillups)
+            await self._save()
+        return {"journeys_updated": journeys, "fillups_updated": fillups}
 
     def recent_journeys(self, limit: int) -> list[dict[str, Any]]:
         return list(reversed(self.journeys[-limit:]))

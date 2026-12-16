@@ -57,6 +57,18 @@ class TestPlace(unittest.TestCase):
     def test_unknown(self):
         self.assertEqual(core.place_label("unknown", None, None), "Unknown")
 
+    def test_unnamed(self):
+        self.assertTrue(core.is_unnamed_place("52.1023, -1.2025"))
+        self.assertTrue(core.is_unnamed_place("-0.1000, 51.0000"))
+        self.assertTrue(core.is_unnamed_place("Unknown"))
+        self.assertTrue(core.is_unnamed_place(None))
+        self.assertFalse(core.is_unnamed_place("Home"))
+        self.assertFalse(core.is_unnamed_place("Tesco, Hatfield"))
+
+    def test_zone_label(self):
+        self.assertEqual(core.zone_label("zone.home", "Norman House"), "Home")
+        self.assertEqual(core.zone_label("zone.work", "Williams"), "Williams")
+
 
 class TestJourney(unittest.TestCase):
     def test_build(self):
