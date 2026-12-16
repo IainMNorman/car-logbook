@@ -76,7 +76,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     )
     hass.services.async_register(
         DOMAIN, "get_journeys", get_journeys,
-        vol.Schema({**ENTRY_FIELD, vol.Optional("limit", default=25): vol.All(int, vol.Range(min=1, max=1000))}),
+        vol.Schema({**ENTRY_FIELD, vol.Optional("limit", default=25): vol.All(int, vol.Range(min=1, max=100000))}),
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(

@@ -67,6 +67,8 @@ a new storage dashboard and save it as its config. Then:
 - For a Mercedes from the MercedesME 2020 integration (mbapi2020) the car's own cards
   (lock, preclimate, range, tyres, warnings, eco score) are filled in. For other cars,
   and for any entity a Mercedes lacks, those cards are left out; add the car's own.
+- The journey, fill-up and month lists use the HACS frontend card button-card, with
+  templates under button_card_templates; keep that key when saving.
 - The Lease view (present only with lease tracking on) needs the HACS frontend cards
   apexcharts-card and config-template-card.
 - Do not add explanatory text cards; the user knows what the dashboard shows.
@@ -147,7 +149,7 @@ async def async_describe(hass: HomeAssistant, logbook: CarLogbook) -> dict[str, 
         "lease_enabled": logbook.lease_enabled,
         "fuel_finder": logbook.client is not None,
         "entities": dict(sorted(keys.items())),
-        "dashboard_requirements": ["apexcharts-card", "config-template-card"] if logbook.lease_enabled else [],
+        "dashboard_requirements": ["button-card"] + (["apexcharts-card", "config-template-card"] if logbook.lease_enabled else []),
         "dashboard": dashboard,
         "integration": DOMAIN,
     }

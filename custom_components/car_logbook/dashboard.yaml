@@ -20,8 +20,181 @@
 # Lease view: needs "Track a lease mileage allowance" switched on in the integration's
 # settings, plus apexcharts-card and config-template-card installed from HACS.
 #
+# Journey, fill-up and month lists need button-card from HACS (the Marketplace).
+#
 # Graphs use the Car Logbook sensors named Total ... (sensor.car_total_*), which keep
 # long-term statistics, so charts fill in from the day the integration is installed.
+button_card_templates:
+  car_logbook_list:
+    show_name: false
+    show_icon: false
+    show_state: false
+    show_label: false
+    tap_action:
+      action: none
+    hold_action:
+      action: none
+    styles:
+      card:
+      - padding: 6px 0
+      - cursor: default
+      grid:
+      - grid-template-areas: '"body"'
+      - grid-template-columns: 1fr
+      - grid-template-rows: auto
+      custom_fields:
+        body:
+        - justify-self: stretch
+        - text-align: left
+  car_logbook_journeys:
+    template: car_logbook_list
+    variables:
+      limit: 12
+      all: false
+    custom_fields:
+      body: |-
+        [[[
+        const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+        let rows;
+        if (variables.all) {
+          // Every journey, fetched again whenever the report changes.
+          const stamp = entity?.last_updated;
+          if (this._clStamp !== stamp) {
+            this._clStamp = stamp;
+            hass.connection.sendMessagePromise({type: 'call_service', domain: 'car_logbook', service: 'get_journeys',
+              service_data: {limit: 100000, ...(variables.entry_id ? {entry_id: variables.entry_id} : {})}, return_response: true})
+              .then(r => { this._clAll = r.response.journeys; this.requestUpdate(); })
+              .catch(e => { this._clError = e.message || String(e); this.requestUpdate(); });
+          }
+          rows = this._clAll;
+        } else {
+          rows = (entity?.attributes?.journeys || []).slice(0, variables.limit);
+        }
+        const tint = (c, p) => `color-mix(in srgb, var(--${c}-color) ${p}%, transparent)`;
+        const css = `<style>
+          .day { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--secondary-text-color); padding: 16px 16px 4px; }
+          .day:first-of-type { padding-top: 6px; }
+          .trip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 10px 16px; }
+          .day + .trip { padding-top: 6px; }
+          .trip + .trip { border-top: 1px solid var(--divider-color); }
+          .route { position: relative; display: grid; gap: 10px; min-width: 0; }
+          .route::before { content: ''; position: absolute; left: 4px; top: 15px; bottom: 15px; border-left: 2px solid ${tint('primary', 45)}; }
+          .est .route::before { border-left: 2px dashed ${tint('amber', 70)}; }
+          .stop { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 12px; align-items: center; height: 20px; }
+          .dot { width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--primary-color); }
+          .dot.end { background: var(--primary-color); }
+          .est .dot { border-color: var(--amber-color); }
+          .est .dot.end { background: var(--amber-color); }
+          .place { font-size: 14px; color: var(--primary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+          .time { font-size: 12px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+          .stats { text-align: right; min-width: 88px; }
+          .mi { font-size: 24px; font-weight: 600; line-height: 1; letter-spacing: -.01em; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
+          .mi small { font-size: 12px; font-weight: 500; color: var(--secondary-text-color); margin-left: 3px; letter-spacing: 0; }
+          .sub { font-size: 12px; color: var(--secondary-text-color); margin-top: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+          .tag { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; text-transform: capitalize; }
+          .tag.business { background: ${tint('blue', 18)}; color: var(--blue-color); }
+          .tag.commute { background: ${tint('purple', 18)}; color: var(--purple-color); }
+          .tag.estimated { background: ${tint('amber', 18)}; color: var(--amber-color); }
+          .empty { padding: 16px; color: var(--secondary-text-color); }
+        </style>`;
+        if (!rows) return css + `<div class="empty">${this._clError ? 'Could not load journeys: ' + esc(this._clError) : 'Loading journeys…'}</div>`;
+        if (!rows.length) return css + '<div class="empty">No journeys yet</div>';
+        const thisYear = new Date().getFullYear();
+        const day = d => d.toLocaleDateString('en-GB', {weekday: 'long', day: 'numeric', month: 'short', ...(d.getFullYear() !== thisYear ? {year: 'numeric'} : {})});
+        const hm = d => d.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
+        const dur = m => m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m} min`;
+        let out = css, last = '';
+        for (const j of rows) {
+          const s = new Date(j.start), e = new Date(j.end), d = day(s);
+          if (d !== last) { out += `<div class="day">${d}</div>`; last = d; }
+          const tag = j.estimated ? '<span class="tag estimated">Estimated</span>'
+            : (j.purpose && j.purpose !== 'private' ? `<span class="tag ${esc(j.purpose)}">${esc(j.purpose)}</span>` : '');
+          out += `<div class="trip${j.estimated ? ' est' : ''}">
+            <div class="route">
+              <div class="stop"><span class="dot"></span><span class="place">${esc(j.start_place)}</span><span class="time">${hm(s)}</span></div>
+              <div class="stop"><span class="dot end"></span><span class="place">${esc(j.end_place)}</span><span class="time">${hm(e)}</span></div>
+            </div>
+            <div class="stats">
+              <div class="mi">${Math.round(j.distance_mi)}<small>mi</small></div>
+              <div class="sub">${dur(j.duration_min)} · £${Number(j.cost).toFixed(2)}</div>${tag}
+            </div>
+          </div>`;
+        }
+        return out;
+        ]]]
+  car_logbook_fillups:
+    template: car_logbook_list
+    variables:
+      limit: 8
+    custom_fields:
+      body: |-
+        [[[
+        const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+        const nice = s => { s = String(s || ''); return s === s.toUpperCase() || s === s.toLowerCase() ? s.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()) : s; };
+        const rows = (entity?.attributes?.fillups || []).slice(0, variables.limit);
+        const css = `<style>
+          .fill { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 16px; }
+          .fill + .fill { border-top: 1px solid var(--divider-color); }
+          .icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--amber-color) 16%, transparent); color: var(--amber-color); }
+          .icon ha-icon { --mdc-icon-size: 22px; }
+          .name { font-size: 14px; font-weight: 500; color: var(--primary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+          .meta { font-size: 12px; color: var(--secondary-text-color); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+          .amount { font-size: 18px; font-weight: 600; text-align: right; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
+          .litres { font-size: 12px; text-align: right; color: var(--secondary-text-color); margin-top: 3px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+          .guess { color: var(--amber-color); }
+          .empty { padding: 16px; color: var(--secondary-text-color); }
+        </style>`;
+        if (!rows.length) return css + '<div class="empty">No fill-ups yet</div>';
+        const when = d => d.toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short'});
+        return css + rows.map(f => {
+          const live = f.price_source === 'fuel_finder' || f.price_source === 'manual';
+          return `<div class="fill">
+            <div class="icon"><ha-icon icon="mdi:gas-station"></ha-icon></div>
+            <div style="min-width: 0">
+              <div class="name">${esc(nice(f.station || f.place))}</div>
+              <div class="meta">${when(new Date(f.time))}${f.postcode ? ' · ' + esc(f.postcode) : ''}</div>
+            </div>
+            <div>
+              <div class="amount">£${Number(f.cost).toFixed(2)}</div>
+              <div class="litres">${Number(f.litres).toFixed(1)} L · <span class="${live ? '' : 'guess'}">${f.price_ppl}p${live ? '' : ' est.'}</span></div>
+            </div>
+          </div>`;
+        }).join('');
+        ]]]
+  car_logbook_months:
+    template: car_logbook_list
+    custom_fields:
+      body: |-
+        [[[
+        const rows = entity?.attributes?.months || [];
+        const css = `<style>
+          .month { padding: 12px 16px; }
+          .month + .month { border-top: 1px solid var(--divider-color); }
+          .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+          .label { font-size: 14px; font-weight: 600; color: var(--primary-text-color); }
+          .value { font-size: 20px; font-weight: 600; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
+          .value small { font-size: 12px; font-weight: 500; color: var(--secondary-text-color); margin-left: 3px; }
+          .bar { height: 6px; border-radius: 3px; margin: 8px 0 10px; background: color-mix(in srgb, var(--primary-text-color) 10%, transparent); overflow: hidden; }
+          .bar span { display: block; height: 100%; border-radius: 3px; background: var(--primary-color); }
+          .chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+          .chip { font-size: 11px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .06em; }
+          .chip b { display: block; font-size: 14px; font-weight: 600; color: var(--primary-text-color); text-transform: none; letter-spacing: 0; margin-top: 2px; font-variant-numeric: tabular-nums; }
+          .empty { padding: 16px; color: var(--secondary-text-color); }
+        </style>`;
+        if (!rows.length) return css + '<div class="empty">Nothing yet</div>';
+        const max = Math.max(...rows.map(m => m.distance_mi || 0), 1);
+        const name = p => { const [y, m] = p.split('-'); return new Date(+y, +m - 1, 1).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'}); };
+        return css + rows.map(m => `<div class="month">
+          <div class="top"><span class="label">${name(m.period)}</span><span class="value">${Math.round(m.distance_mi).toLocaleString('en-GB')}<small>mi</small></span></div>
+          <div class="bar"><span style="width: ${Math.max(2, 100 * (m.distance_mi || 0) / max)}%"></span></div>
+          <div class="chips">
+            <div class="chip">Trips<b>${m.journeys}</b></div>
+            <div class="chip">Cost<b>£${Math.round(m.cost)}</b></div>
+            <div class="chip">mpg<b>${m.mpg ?? '–'}</b></div>
+            <div class="chip">p/mile<b>${m.pence_per_mile ?? '–'}</b></div>
+          </div>
+        </div>`).join('');
+        ]]]
 title: Car Logbook
 views:
 - title: Overview
@@ -175,11 +348,14 @@ views:
     - type: heading
       heading: Last journey
       icon: mdi:map-marker-path
-    - type: markdown
+    - type: custom:button-card
+      template: car_logbook_journeys
+      entity: sensor.car_report
+      variables:
+        limit: 1
       grid_options:
         columns: full
-      content: '{% set a = ''sensor.car_last_journey_distance'' %}{% if state_attr(a, ''start'') %}**{{ states(a) }} mi** in {{ state_attr(a, ''duration_min'') }} min · {{ state_attr(a, ''start_place'')
-        }} → {{ state_attr(a, ''end_place'') }} · {{ state_attr(a, ''litres'') }} L (£{{ state_attr(a, ''cost'') }}){% else %}No journeys yet.{% endif %}'
+        rows: auto
   - type: grid
     column_span: 2
     cards:
@@ -301,50 +477,54 @@ views:
     - type: heading
       heading: Recent journeys
       icon: mdi:map-marker-path
-    - type: markdown
+      tap_action:
+        action: navigate
+        navigation_path: journeys
+    - type: custom:button-card
+      template: car_logbook_journeys
+      entity: sensor.car_report
       grid_options:
         columns: full
-      content: |-
-        {% set rows = state_attr('sensor.car_report', 'journeys') or [] %}{% if not rows %}No journeys yet.{% endif %}{% for j in rows[:12] %}
-        **{{ as_timestamp(j.start) | timestamp_custom('%a %d %b, %H:%M') }}** — {{ j.distance_mi }} mi in {{ j.duration_min }} min
-
-        {{ j.start_place }} → {{ j.end_place }} · {{ j.litres }} L · £{{ '%.2f' | format(j.cost) }} · {{ j.purpose }}
-
-        ---
-        {% endfor %}
+        rows: auto
   - type: grid
     cards:
     - type: heading
       heading: Recent fill-ups
       icon: mdi:gas-station
-    - type: tile
-      entity: sensor.car_last_fill_up_price
-      name: Last fill-up price
-      grid_options:
-        columns: 12
-    - type: markdown
+    - type: custom:button-card
+      template: car_logbook_fillups
+      entity: sensor.car_report
       grid_options:
         columns: full
-      content: |-
-        {% set rows = state_attr('sensor.car_report', 'fillups') or [] %}{% if not rows %}No fill-ups yet.{% endif %}{% for f in rows[:8] %}
-        **{{ as_timestamp(f.time) | timestamp_custom('%a %d %b, %H:%M') }}** — {{ f.litres }} L for £{{ '%.2f' | format(f.cost) }}
-
-        {{ (f.station or f.place) | title }}{% if f.postcode %} ({{ f.postcode }}){% endif %} · {{ f.price_ppl }} p/L · {{ 'live price' if f.price_source == 'fuel_finder' else f.price_source }}
-
-        ---
-        {% endfor %}
+        rows: auto
     - type: heading
       heading: By month
       icon: mdi:calendar-month
-    - type: markdown
+    - type: custom:button-card
+      template: car_logbook_months
+      entity: sensor.car_report
       grid_options:
         columns: full
-      content: |-
-        {% set rows = state_attr('sensor.car_report', 'months') or [] %}| Month | Miles | Trips | Fuel | Cost | mpg | p/mile |
-        |---|---|---|---|---|---|---|
-        {% for m in rows -%}
-        | **{{ m.period }}** | {{ m.distance_mi }} | {{ m.journeys }} | {{ m.litres }} L | £{{ '%.2f' | format(m.cost) }} | {{ m.mpg or '-' }} | {{ m.pence_per_mile or '-' }} |
-        {% endfor %}
+        rows: auto
+- title: All journeys
+  path: journeys
+  subview: true
+  type: sections
+  max_columns: 1
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: All journeys
+      icon: mdi:map-marker-path
+    - type: custom:button-card
+      template: car_logbook_journeys
+      entity: sensor.car_report
+      variables:
+        all: true
+      grid_options:
+        columns: full
+        rows: auto
 - title: Car health
   path: health
   type: sections

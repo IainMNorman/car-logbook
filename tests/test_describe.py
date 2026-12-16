@@ -53,7 +53,7 @@ async def test_describe_lists_entities_and_guide(hass: HomeAssistant):
     assert r["entities"]["lease_start"] == "date.car_lease_start"
     assert r["entities"]["lease_tier1_rate"] == "number.car_lease_excess_tier_1_rate"
     assert r["source_entities"]["odometer"] == ODO
-    assert r["dashboard_requirements"] == ["apexcharts-card", "config-template-card"]
+    assert r["dashboard_requirements"] == ["button-card", "apexcharts-card", "config-template-card"]
 
 
 async def test_dashboard_uses_real_ids(hass: HomeAssistant):
@@ -89,7 +89,7 @@ async def test_no_lease_view_when_disabled(hass: HomeAssistant):
     await _setup(hass, lease=False)
     r = await _describe(hass)
     assert "lease" not in [v["path"] for v in r["dashboard"]["views"]]
-    assert r["dashboard_requirements"] == []
+    assert r["dashboard_requirements"] == ["button-card"]
     assert "lease_miles_driven" not in r["entities"]
 
 
@@ -170,7 +170,7 @@ async def test_mercedes_dashboard_fully_filled(hass: HomeAssistant):
     assert "lock.ab12cde_lock" in text
     assert "button.ab12cde_btn_preheat_start_now" in text
     assert "sensor.ab12cde_tirepressurerearright" in text
-    assert [v["path"] for v in r["dashboard"]["views"]] == ["overview", "logbook", "health", "lease"]
+    assert [v["path"] for v in r["dashboard"]["views"]] == ["overview", "logbook", "journeys", "health", "lease"]
 
 
 async def test_mercedes_missing_entities_drop_cards(hass: HomeAssistant):
@@ -188,7 +188,7 @@ async def test_non_mercedes_drops_car_cards(hass: HomeAssistant):
     assert r["mercedes"] is False
     d = r["dashboard"]
     assert "my_car" not in json.dumps(d)
-    assert [v["path"] for v in d["views"]] == ["overview", "logbook", "lease"]
+    assert [v["path"] for v in d["views"]] == ["overview", "logbook", "journeys", "lease"]
     for v in d["views"]:
         for s in v["sections"]:
             assert any(c["type"] != "heading" for c in s["cards"])

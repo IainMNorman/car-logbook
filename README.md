@@ -44,9 +44,9 @@ Other makes: set up your car's own integration instead. You need an ignition (or
 
 Manual install also works: copy `custom_components/car_logbook` into `config/custom_components/` and restart.
 
-### 3. Dashboard cards (for the Lease page)
+### 3. Dashboard cards
 
-HACS > search and download **apexcharts-card** and **config-template-card**, then hard-refresh the browser.
+HACS > search and download **button-card**, **apexcharts-card** and **config-template-card**, then hard-refresh the browser.
 
 ### 4. Optional: let an AI assistant set it up (HA-MCP)
 
@@ -124,7 +124,9 @@ To paste it by hand instead, use [`custom_components/car_logbook/dashboard.yaml`
    - `sensor.car_*` should match your car's name. If another sensor already used a name, HA adds a `_2` suffix to the new one.
    - The `my_car` entities stand for your Mercedes's own entities (lock, preclimate, range, tyres, warnings, eco score). Replace them with yours, or delete those cards for another make.
 
-It has Overview (status, controls, this month, last journey, nearest-five fuel map), Logbook, Car health and Lease pages.
+It has Overview (status, controls, this month, last journey, nearest-five fuel map), Logbook, All journeys (open it from the Recent journeys heading), Car health and Lease pages.
+
+The journey, fill-up and month lists need [button-card](https://github.com/custom-cards/button-card) from HACS.
 
 The Lease page needs lease tracking switched on and two cards from HACS: [apexcharts-card](https://github.com/RomRider/apexcharts-card) and [config-template-card](https://github.com/iantrich/config-template-card). Its charts span the lease start to end dates. Miles driven before Home Assistant started recording the odometer are counted in the first month.
 
@@ -161,7 +163,7 @@ Distances are shown in miles on purpose (no device class, so HA does not convert
 | Service | Purpose |
 |---|---|
 | `car_logbook.describe` | A guide to the integration, this install's entity ids and a ready-made dashboard config (response data). |
-| `car_logbook.get_journeys` | Return recent journeys (response data). |
+| `car_logbook.get_journeys` | Return recent journeys, or all of them with a large `limit` (response data). |
 | `car_logbook.get_fillups` | Return recent fill-ups (response data). |
 | `car_logbook.get_report` | Day, week, month or year totals (response data). |
 | `car_logbook.set_purpose` | Tag a journey private, business or commute. |
