@@ -119,3 +119,47 @@ class FromJourneys(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlaceNames(unittest.TestCase):
+    GRID = None
+
+    @classmethod
+    def setUpClass(cls):
+        import gzip, tempfile
+        cls.tmp = tempfile.NamedTemporaryFile(suffix=".tsv.gz", delete=False)
+        with gzip.open(cls.tmp.name, "wt", encoding="utf-8") as f:
+            f.write("Ashby\t52.4000\t-1.6000\nBrook End\t52.4300\t-1.6000\nFarley\t53.0000\t-1.0000\n")
+        cls.GRID = core.load_places(cls.tmp.name)
+
+    STATIONS = [
+        {"trading_name": "SHELL ASHBY", "location": {"latitude": 52.4010, "longitude": -1.6000}},
+        {"trading_name": "Closed Garage", "permanent_closure": True, "location": {"latitude": 52.4001, "longitude": -1.6000}},
+    ]
+
+    def test_nearest_town(self):
+        self.assertEqual(core.nearest_place(self.GRID, 52.42, -1.6), "Brook End")
+        self.assertEqual(core.nearest_place(self.GRID, 52.40, -1.59), "Ashby")
+        self.assertIsNone(core.nearest_place(self.GRID, 55.0, -4.0))
+
+    def test_station_wins_when_close(self):
+        self.assertEqual(
+            core.describe_place(52.4011, -1.6001, stations=self.STATIONS, places=self.GRID), ("Shell Ashby", "station")
+        )
+        self.assertEqual(
+            core.describe_place(52.405, -1.6, stations=self.STATIONS, places=self.GRID), ("Ashby", "town")
+        )
+
+    def test_coordinates_when_nothing_near(self):
+        self.assertEqual(core.describe_place(55.0, -4.0, places=self.GRID), ("55.0000, -4.0000", "coords"))
+        self.assertEqual(core.describe_place(None, None), ("Unknown", "coords"))
+
+    def test_kind_of_old_records(self):
+        self.assertEqual(core.place_kind({"place": "Home"}), "zone")
+        self.assertEqual(core.place_kind({"place": "52.4000, -1.6000"}), "coords")
+        self.assertEqual(core.place_kind({"place": "Ashby", "place_kind": "town"}), "town")
+
+    def test_bundled_list_loads(self):
+        grid = core.load_places(str(pathlib.Path(__file__).parents[1] / "custom_components" / "car_logbook" / "data" / "places_gb.tsv.gz"))
+        self.assertGreater(sum(len(v) for v in grid.values()), 30000)
+        self.assertEqual(core.nearest_place(grid, 51.7522, -1.2560), "Oxford")

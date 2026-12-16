@@ -84,3 +84,42 @@ relabel_places:
       selector:
         config_entry:
           integration: car_logbook
+add_journey:
+  fields:
+    start:
+      required: true
+      selector:
+        datetime:
+    end:
+      required: true
+      selector:
+        datetime:
+    start_odometer:
+      required: true
+      selector:
+        number: {min: 0, max: 1000000, step: 1, unit_of_measurement: mi, mode: box}
+    end_odometer:
+      required: true
+      selector:
+        number: {min: 0, max: 1000000, step: 1, unit_of_measurement: mi, mode: box}
+    start_fuel_pct:
+      selector:
+        number: {min: 0, max: 100, step: 1, unit_of_measurement: "%", mode: box}
+    end_fuel_pct:
+      selector:
+        number: {min: 0, max: 100, step: 1, unit_of_measurement: "%", mode: box}
+    start_place:
+      selector:
+        text:
+    end_place:
+      selector:
+        text:
+    purpose:
+      default: private
+      selector:
+        select:
+          options: [private, business, commute]
+    entry_id:
+      selector:
+        config_entry:
+          integration: car_logbook

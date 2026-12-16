@@ -460,3 +460,83 @@ def build_journeys(
             journeys.append(j)
         prev_off = o
     return journeys, open_start
+
+
+# ----- naming places outside zones -------------------------------------------
+
+STATION_LABEL_KM = 0.25
+TOWN_LABEL_KM = 15.0
+_CELL = 0.1  # degrees
+
+
+def load_places(path: str) -> dict[tuple[int, int], list[tuple[str, float, float]]]:
+    """Read the bundled GeoNames list (name, lat, lon) into a grid for nearest lookups."""
+    import gzip
+
+    grid: dict[tuple[int, int], list[tuple[str, float, float]]] = defaultdict(list)
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        for line in f:
+            name, lat, lon = line.rstrip("\n").split("\t")
+            la, lo = float(lat), float(lon)
+            grid[(math.floor(la / _CELL), math.floor(lo / _CELL))].append((name, la, lo))
+    return dict(grid)
+
+
+def nearest_place(grid: dict, lat: float, lon: float, max_km: float = TOWN_LABEL_KM) -> str | None:
+    cx, cy = math.floor(lat / _CELL), math.floor(lon / _CELL)
+    best: tuple[float, str] | None = None
+    reach = 2
+    for dx in range(-reach, reach + 1):
+        for dy in range(-reach, reach + 1):
+            for name, la, lo in grid.get((cx + dx, cy + dy), ()):
+                d = haversine_km(lat, lon, la, lo)
+                if d <= max_km and (best is None or d < best[0]):
+                    best = (d, name)
+    return best[1] if best else None
+
+
+def _tidy(name: str) -> str:
+    return name.title() if name.isupper() else name
+
+
+def station_label(stations: Iterable[dict[str, Any]], lat: float, lon: float, max_km: float = STATION_LABEL_KM) -> str | None:
+    """Name of the closest open petrol station within max_km."""
+    best: tuple[float, dict[str, Any]] | None = None
+    for s in stations:
+        loc = s.get("location") or {}
+        if loc.get("latitude") is None or loc.get("longitude") is None or s.get("permanent_closure"):
+            continue
+        d = haversine_km(lat, lon, loc["latitude"], loc["longitude"])
+        if d <= max_km and (best is None or d < best[0]):
+            best = (d, s)
+    if best is None:
+        return None
+    name = best[1].get("trading_name") or best[1].get("brand_name")
+    return _tidy(name) if name else None
+
+
+def describe_place(
+    lat: float | None,
+    lon: float | None,
+    *,
+    stations: Iterable[dict[str, Any]] = (),
+    places: dict | None = None,
+) -> tuple[str, str]:
+    """Label and kind for a point outside any zone: a station, a town, else coordinates."""
+    if lat is None or lon is None:
+        return "Unknown", "coords"
+    station = station_label(stations, lat, lon)
+    if station:
+        return station, "station"
+    town = nearest_place(places, lat, lon) if places else None
+    if town:
+        return town, "town"
+    return place_label(None, lat, lon), "coords"
+
+
+def place_kind(record: dict[str, Any], key: str = "place") -> str:
+    """How a stored place was named; older records only know zone or coordinates."""
+    kind = record.get(f"{key}_kind")
+    if kind:
+        return kind
+    return "coords" if is_unnamed_place(record.get(key)) else "zone"

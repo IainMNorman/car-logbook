@@ -118,6 +118,13 @@ class FuelFinderClient:
             },
         }
 
+    @property
+    def cached_stations(self) -> list[dict[str, Any]]:
+        return self._stations or []
+
+    async def async_stations(self) -> list[dict[str, Any]]:
+        return await self._load_stations()
+
     async def _load_stations(self) -> list[dict[str, Any]]:
         now = time.time()
         if self._stations is None:

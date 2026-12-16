@@ -166,14 +166,39 @@ Distances are shown in miles on purpose (no device class, so HA does not convert
 | `car_logbook.get_report` | Day, week, month or year totals (response data). |
 | `car_logbook.set_purpose` | Tag a journey private, business or commute. |
 | `car_logbook.delete_journey` | Remove a journey. |
+| `car_logbook.add_journey` | Add a journey the logbook missed (see below). |
 | `car_logbook.correct_fillup_price` | Set a fill-up's price and recalculate its cost. |
-| `car_logbook.relabel_places` | Name stored places from your current zones (see below). |
+| `car_logbook.relabel_places` | Name stored places again from zones, petrol stations and towns (see below). |
 
 All take an optional `entry_id` if you track more than one car. The get services are a simple way to export your data as JSON.
 
-### Zones and old journeys
+### Place names
 
-A place is stored as a zone name if the car was in a zone, otherwise as coordinates. When you add, move or resize a zone, Car Logbook names any stored journey ends and fill-ups that fall inside it, about 10 seconds after the change and again at each start-up. Only places stored as coordinates are changed. After renaming or removing a zone, call `car_logbook.relabel_places` with `relabel_all: true` to work every place out again.
+Each journey end and fill-up is named, in this order:
+
+1. **A zone,** if the car was in one.
+2. **A petrol station** within 250 m (needs Fuel Finder credentials).
+3. **The nearest town or village** within 15 km, from a UK place list bundled with the integration. The lookup happens on your Home Assistant; nothing is sent anywhere.
+4. Otherwise, **coordinates**.
+
+When you add, move or resize a zone, stored places are worked out again about 10 seconds later, and at each start-up. Zone names are left alone then: after renaming or removing a zone, call `car_logbook.relabel_places` with `relabel_all: true`. Places you typed with `add_journey` are never changed.
+
+### Backfilling a missed journey
+
+Miles the odometer gained while no journey was recorded show up as a journey marked `estimated: true`. To replace it with the real trip, call `car_logbook.add_journey` from **Developer tools → Actions**:
+
+```yaml
+action: car_logbook.add_journey
+data:
+  start: "2026-11-02 15:10"
+  end: "2026-11-02 16:45"
+  start_odometer: 1000
+  end_odometer: 1078
+  end_place: Didcot
+  purpose: business
+```
+
+Times are local. Fuel levels are optional: they default to the readings before and after. Stops shorter than the end delays merge it with the journeys either side, as for any trip. Remove one with `car_logbook.delete_journey`.
 
 ## Events
 
@@ -205,4 +230,6 @@ pytest                                     # includes the Home Assistant integra
 
 ## Licence
 
-None chosen yet.
+The bundled UK place list (`data/places_gb.tsv.gz`) is from [GeoNames](https://www.geonames.org/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), trimmed to populated places.
+
+The rest: none chosen yet.

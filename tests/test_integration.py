@@ -1,6 +1,6 @@
 """Home Assistant integration tests (need pytest-homeassistant-custom-component)."""
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -74,7 +74,7 @@ async def test_journey_recorded(hass: HomeAssistant):
     j = lb.journeys[0]
     assert j["distance_mi"] == 12.3
     assert j["start_place"] == "Home"
-    assert j["end_place"] == "51.7000, -0.3000"
+    assert j["end_place"] == "Shenleybury"
     assert j["litres"] == 0.5
     assert j["cost"] == 0.75
 
@@ -328,6 +328,7 @@ async def test_restart_during_close_is_one_trip(hass: HomeAssistant):
         await hass.async_block_till_done()
         await _tick(hass, 30)
     hass.states.async_set(ODO, 593.0, {"unit_of_measurement": "mi"})
+    await hass.async_block_till_done()
     await _finish(hass)
     assert [j["distance_mi"] for j in lb.journeys] == [21.0]
 
@@ -399,7 +400,7 @@ async def _journey_to(hass, lat=51.7, lon=-0.3):
 async def test_relabel_service(hass: HomeAssistant):
     _, lb = await _setup(hass)
     await _journey_to(hass)
-    assert lb.journeys[0]["end_place"] == "51.7000, -0.3000"
+    assert lb.journeys[0]["end_place"] == "Shenleybury"
 
     hass.states.async_set(ZONE, "0", ZONE_ATTRS)
     resp = await hass.services.async_call(DOMAIN, "relabel_places", {}, blocking=True, return_response=True)
@@ -413,7 +414,7 @@ async def test_relabel_when_zone_added(hass: HomeAssistant):
     await _journey_to(hass)
     hass.states.async_set(ZONE, "0", ZONE_ATTRS)
     await hass.async_block_till_done()
-    assert lb.journeys[0]["end_place"] == "51.7000, -0.3000"  # debounced
+    assert lb.journeys[0]["end_place"] == "Shenleybury"  # debounced
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=120))
     await hass.async_block_till_done()
     assert lb.journeys[0]["end_place"] == "Supermarket"
@@ -449,4 +450,43 @@ async def test_relabel_all_after_rename(hass: HomeAssistant):
     await hass.services.async_call(
         DOMAIN, "relabel_places", {"relabel_all": True}, blocking=True, return_response=True
     )
-    assert lb.journeys[0]["end_place"] == "51.7000, -0.3000"
+    assert lb.journeys[0]["end_place"] == "Shenleybury"
+
+
+async def test_add_journey_backfills_gap(hass: HomeAssistant):
+    _, lb = await _setup(hass)
+    for odo_start, odo_end in ((572.0, 580.0), (620.0, 630.0)):
+        hass.states.async_set(ODO, odo_start, {"unit_of_measurement": "mi"})
+        hass.states.async_set(IGN, 4)
+        await hass.async_block_till_done()
+        hass.states.async_set(ODO, odo_end, {"unit_of_measurement": "mi"})
+        hass.states.async_set(IGN, 0)
+        await hass.async_block_till_done()
+        await _finish(hass, 4 * 3600)
+    assert [j["distance_mi"] for j in lb.journeys] == [8.0, 40.0, 10.0]
+    assert lb.journeys[1]["estimated"]
+    gap = lb.journeys[1]
+
+    start = datetime.fromisoformat(gap["start"]) + timedelta(hours=1)
+    resp = await hass.services.async_call(
+        DOMAIN, "add_journey",
+        {"start": start.isoformat(), "end": (start + timedelta(minutes=50)).isoformat(),
+         "start_odometer": 580, "end_odometer": 620, "end_place": "Stevenage", "purpose": "business"},
+        blocking=True, return_response=True,
+    )
+    assert [j["distance_mi"] for j in lb.journeys] == [8.0, 40.0, 10.0]
+    added = lb.journeys[1]
+    assert added["id"] == resp["journey_id"]
+    assert "estimated" not in added
+    assert (added["end_place"], added["purpose"], added["duration_min"]) == ("Stevenage", "business", 50)
+
+
+async def test_add_journey_rejects_backwards_odometer(hass: HomeAssistant):
+    from homeassistant.exceptions import ServiceValidationError
+    await _setup(hass)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "add_journey",
+            {"start": "2026-12-01 09:00", "end": "2026-12-01 10:00", "start_odometer": 600, "end_odometer": 590},
+            blocking=True,
+        )

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.util import dt as dt_util
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
@@ -53,6 +54,20 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     async def relabel_places(call: ServiceCall) -> dict:
         return await _logbook(hass, call).async_relabel_places(call.data["relabel_all"])
 
+    async def add_journey(call: ServiceCall) -> dict:
+        d = call.data
+        tz = dt_util.get_default_time_zone()
+        start, end = (v if v.tzinfo else v.replace(tzinfo=tz) for v in (d["start"], d["end"]))
+        try:
+            jid = await _logbook(hass, call).async_add_journey(
+                start, end, d["start_odometer"], d["end_odometer"],
+                start_fuel_pct=d.get("start_fuel_pct"), end_fuel_pct=d.get("end_fuel_pct"),
+                start_place=d.get("start_place"), end_place=d.get("end_place"), purpose=d["purpose"],
+            )
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+        return {"journey_id": jid}
+
     async def describe(call: ServiceCall) -> dict:
         return await async_describe(hass, _logbook(hass, call))
 
@@ -89,6 +104,23 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.services.async_register(
         DOMAIN, "relabel_places", relabel_places,
         vol.Schema({**ENTRY_FIELD, vol.Optional("relabel_all", default=False): cv.boolean}),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    pct = vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
+    hass.services.async_register(
+        DOMAIN, "add_journey", add_journey,
+        vol.Schema({
+            **ENTRY_FIELD,
+            vol.Required("start"): cv.datetime,
+            vol.Required("end"): cv.datetime,
+            vol.Required("start_odometer"): vol.Coerce(float),
+            vol.Required("end_odometer"): vol.Coerce(float),
+            vol.Optional("start_fuel_pct"): pct,
+            vol.Optional("end_fuel_pct"): pct,
+            vol.Optional("start_place"): cv.string,
+            vol.Optional("end_place"): cv.string,
+            vol.Optional("purpose", default="private"): vol.In(PURPOSES),
+        }),
         supports_response=SupportsResponse.OPTIONAL,
     )
     return True

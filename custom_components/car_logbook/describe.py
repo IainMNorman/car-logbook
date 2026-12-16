@@ -28,7 +28,9 @@ month and year. Distances are miles, money is GBP, fuel prices are pence per lit
 
 Journeys are built from stored ignition on/off events: a stop shorter than the end delay
 (one for home and zones, a longer one elsewhere) stays part of the trip. Journeys with
-`estimated: true` cover odometer miles gained with no ignition events.
+`estimated: true` cover odometer miles gained with no ignition events; replace one with
+add_journey. Places outside zones are named by a petrol station within 250 m, else the
+nearest town (bundled list, offline), else coordinates.
 
 ## Entities
 `entities` maps each feature to its entity_id in this install. Ids can carry a `_2` suffix

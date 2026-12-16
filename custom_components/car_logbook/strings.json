@@ -288,7 +288,7 @@
     },
     "relabel_places": {
       "name": "Relabel places",
-      "description": "Name stored journey start and end points and fill-ups from your current zones. Runs by itself when a zone is added or changed; call it yourself to redo everything.",
+      "description": "Name stored journey start and end points and fill-ups: a zone if one covers the point, else a petrol station within 250 m, else the nearest town. Runs by itself when a zone is added or changed and at start-up. Zone names are only redone with Relabel all.",
       "fields": {
         "relabel_all": {
           "name": "Relabel all",
@@ -297,6 +297,52 @@
         "entry_id": {
           "name": "Car",
           "description": "Which car, as a Car Logbook config entry. Omit when there is only one car."
+        }
+      }
+    },
+    "add_journey": {
+      "name": "Add journey",
+      "description": "Adds a journey the logbook missed. Fuel defaults to the readings either side, and gaps it fills are no longer shown as estimated.",
+      "fields": {
+        "start": {
+          "name": "Start",
+          "description": "When the journey started."
+        },
+        "end": {
+          "name": "End",
+          "description": "When the journey ended."
+        },
+        "start_odometer": {
+          "name": "Start odometer",
+          "description": "Odometer at the start, in miles."
+        },
+        "end_odometer": {
+          "name": "End odometer",
+          "description": "Odometer at the end, in miles."
+        },
+        "start_fuel_pct": {
+          "name": "Start fuel",
+          "description": "Fuel level at the start. Defaults to the last reading before."
+        },
+        "end_fuel_pct": {
+          "name": "End fuel",
+          "description": "Fuel level at the end. Defaults to the next reading after."
+        },
+        "start_place": {
+          "name": "Start place",
+          "description": "Where it started. Kept as typed."
+        },
+        "end_place": {
+          "name": "End place",
+          "description": "Where it ended. Kept as typed."
+        },
+        "purpose": {
+          "name": "Purpose",
+          "description": "Private, business or commute."
+        },
+        "entry_id": {
+          "name": "Car",
+          "description": "Which car, if you have more than one."
         }
       }
     }

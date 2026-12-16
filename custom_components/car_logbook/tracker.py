@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any, Callable
 
 from homeassistant.config_entries import ConfigEntry
@@ -54,6 +55,7 @@ from .const import (
     NEARBY_COUNT,
     NEARBY_MIN_MOVE_M,
     NEARBY_REFRESH_SECONDS,
+    ODOMETER_SETTLE_SECONDS,
     RELABEL_DELAY_SECONDS,
     SIGNAL_UPDATED,
     STORAGE_VERSION,
@@ -61,6 +63,7 @@ from .const import (
 from .fuel_finder import FuelFinderClient, FuelFinderError
 
 _LOGGER = logging.getLogger(__name__)
+PLACES_FILE = Path(__file__).parent / "data" / "places_gb.tsv.gz"
 
 
 _ZONE_KEYS = ("latitude", "longitude", "radius", "friendly_name", "passive")
@@ -116,6 +119,7 @@ class CarLogbook:
         self._relabel_timer: Callable[[], None] | None = None
         self._tasks: set = set()
         self.nearby: list[dict[str, Any]] = []
+        self._places: dict | None = None
         self._nearby_at: datetime | None = None
         self._nearby_pos: tuple[float, float] | None = None
 
@@ -134,6 +138,10 @@ class CarLogbook:
     # ----- lifecycle -----------------------------------------------------
 
     async def async_start(self) -> None:
+        try:
+            self._places = await self.hass.async_add_executor_job(core.load_places, str(PLACES_FILE))
+        except OSError:
+            _LOGGER.warning("Town list missing; places outside zones stay as coordinates")
         saved = await self._store.async_load()
         if saved:
             self.data.update(saved)
@@ -212,12 +220,26 @@ class CarLogbook:
     def _ignition_on(self, value: float | None) -> bool:
         return value is not None and value > self.on_above
 
-    def _location(self) -> tuple[float | None, float | None, str]:
+    @property
+    def _stations(self) -> list[dict[str, Any]]:
+        return self.client.cached_stations if self.client else []
+
+    def _describe(self, lat: float | None, lon: float | None, state: str | None) -> tuple[str, str, bool]:
+        """Place label, how it was named, and whether the car is in a zone."""
+        if core.in_zone(state):
+            return core.place_label(state, lat, lon), "zone", True
+        place, kind = core.describe_place(lat, lon, stations=self._stations, places=self._places)
+        return place, kind, False
+
+    def _here(self) -> tuple[float | None, float | None, str, str, bool]:
         st = self.hass.states.get(self.tracker)
         if st is None:
-            return None, None, "Unknown"
+            return None, None, "Unknown", "coords", False
         lat, lon = st.attributes.get("latitude"), st.attributes.get("longitude")
-        return lat, lon, core.place_label(st.state, lat, lon)
+        return (lat, lon, *self._describe(lat, lon, st.state))
+
+    def _location(self) -> tuple[float | None, float | None, str]:
+        return self._here()[:3]
 
     def _odometer_mi(self) -> float | None:
         st = self.hass.states.get(self.odometer)
@@ -227,8 +249,10 @@ class CarLogbook:
         return core.to_miles(value, st.attributes.get("unit_of_measurement"))
 
     def _snapshot(self) -> dict[str, Any]:
-        lat, lon, place = self._location()
+        lat, lon, place, kind, zone = self._here()
         return {
+            "place_kind": kind,
+            "in_zone": zone,
             "time": dt_util.utcnow(),
             "odometer_mi": self._odometer_mi(),
             "fuel_pct": _float(self.hass.states.get(self.fuel)),
@@ -258,14 +282,7 @@ class CarLogbook:
 
     def _record_event(self, on: bool) -> dict[str, Any]:
         snap = self._snapshot()
-        st = self.hass.states.get(self.tracker)
-        event = {
-            **snap,
-            "id": uuid.uuid4().hex[:12],
-            "time": snap["time"].isoformat(),
-            "on": on,
-            "in_zone": core.in_zone(st.state if st else None),
-        }
+        event = {**snap, "id": uuid.uuid4().hex[:12], "time": snap["time"].isoformat(), "on": on}
         self.data["events"].append(event)
         if not on:
             self._schedule_close(event)
@@ -308,6 +325,9 @@ class CarLogbook:
         value = self._odometer_mi()
         if last is None or last["on"] or value is None:
             return
+        parked = (dt_util.utcnow() - datetime.fromisoformat(last["time"])).total_seconds()
+        if parked > ODOMETER_SETTLE_SECONDS:
+            return  # later miles were driven unseen: they show as a gap instead
         if last["odometer_mi"] is None or value > last["odometer_mi"]:
             last["odometer_mi"] = value
             self._rebuild()
@@ -318,9 +338,8 @@ class CarLogbook:
         last = self._last_event
         if last is None or last["on"]:
             return
-        lat, lon, place = self._location()
-        st = self.hass.states.get(self.tracker)
-        last.update(lat=lat, lon=lon, place=place, in_zone=core.in_zone(st.state if st else None))
+        lat, lon, place, kind, zone = self._here()
+        last.update(lat=lat, lon=lon, place=place, place_kind=kind, in_zone=zone)
         self._rebuild()
         self._spawn(self._save())
 
@@ -385,13 +404,17 @@ class CarLogbook:
                 self._spawn(self._save())
                 return
             last["fuel_pct"] = value
-            self._spawn(self._record_fillup(rise, last.get("lat"), last.get("lon"), last.get("place", "Unknown"), last["odometer_mi"]))
+            self._spawn(self._record_fillup(
+                rise, last.get("lat"), last.get("lon"), last.get("place", "Unknown"), last["odometer_mi"],
+                last.get("place_kind"),
+            ))
             return
-        lat, lon, place = self._location()
-        self._spawn(self._record_fillup(rise, lat, lon, place, self._odometer_mi()))
+        lat, lon, place, kind, _ = self._here()
+        self._spawn(self._record_fillup(rise, lat, lon, place, self._odometer_mi(), kind))
 
     async def _record_fillup(
-        self, rise_pct: float, lat: float | None, lon: float | None, place: str, odometer: float | None
+        self, rise_pct: float, lat: float | None, lon: float | None, place: str, odometer: float | None,
+        place_kind: str | None = None,
     ) -> None:
         litres = round(rise_pct / 100 * self.tank, 2)
         record: dict[str, Any] = {
@@ -403,6 +426,7 @@ class CarLogbook:
             "lat": lat,
             "lon": lon,
             "place": place,
+            "place_kind": place_kind,
             "station": None,
             "brand": None,
             "postcode": None,
@@ -532,6 +556,11 @@ class CarLogbook:
     # ----- zone labels -----------------------------------------------------
 
     async def _started(self, _hass: HomeAssistant) -> None:
+        if self.client:
+            try:
+                await self.client.async_stations()
+            except Exception:  # noqa: BLE001 - labels fall back to towns
+                _LOGGER.debug("Station list unavailable for place names", exc_info=True)
         # Catches zones added while HA was down or before this version.
         await self.async_relabel_places()
 
@@ -549,34 +578,35 @@ class CarLogbook:
         self._relabel_timer = None
         self._spawn(self.async_relabel_places())
 
-    def _place_for(self, lat: float | None, lon: float | None, relabel_all: bool, current: str | None) -> str | None:
-        """New label for a stored point, or None to leave it alone."""
-        if lat is None or lon is None:
-            return None
-        if not relabel_all and not core.is_unnamed_place(current):
+    def _place_for(self, record: dict[str, Any], relabel_all: bool, key: str = "place") -> tuple[str, str] | None:
+        """New label and kind for a stored point, or None to leave it alone.
+
+        Zone names are kept unless relabel_all; names typed by hand are always kept.
+        """
+        lat, lon = record.get("lat"), record.get("lon")
+        kind = core.place_kind(record, key)
+        if lat is None or lon is None or kind == "manual" or (kind == "zone" and not relabel_all):
             return None
         zone = async_active_zone(self.hass, lat, lon)
         if zone is not None:
-            label = core.zone_label(zone.entity_id, zone.name)
-        elif relabel_all:
-            label = core.place_label(None, lat, lon)
+            new = (core.zone_label(zone.entity_id, zone.name), "zone")
         else:
-            return None
-        return label if label != current else None
+            new = core.describe_place(lat, lon, stations=self._stations, places=self._places)
+        return None if new == (record.get(key), kind) else new
 
     async def async_relabel_places(self, relabel_all: bool = False) -> dict[str, int]:
-        """Name stored journey ends and fill-ups from the current zones.
+        """Name stored places from zones, nearby petrol stations and towns.
 
-        By default only places stored as coordinates are touched. With relabel_all,
-        every place is worked out again, so renamed or removed zones are reflected too.
+        Zone names are kept unless relabel_all, so renamed or removed zones are only
+        picked up then. Other places are always worked out again.
         """
         before = {j["id"]: (j["start_place"], j["end_place"]) for j in self.journeys}
         events_changed = False
         for e in self.data["events"]:
-            new = self._place_for(e.get("lat"), e.get("lon"), relabel_all, e.get("place"))
+            new = self._place_for(e, relabel_all)
             if new is not None:
-                e["place"] = new
-                e["in_zone"] = not core.is_unnamed_place(new)
+                e["place"], e["place_kind"] = new
+                e["in_zone"] = new[1] == "zone"
                 events_changed = True
         if events_changed:
             self._rebuild(announce=False)
@@ -585,9 +615,9 @@ class CarLogbook:
         )
         fillups = 0
         for f in self.fillups:
-            new = self._place_for(f.get("lat"), f.get("lon"), relabel_all, f.get("place"))
+            new = self._place_for(f, relabel_all)
             if new is not None:
-                f["place"] = new
+                f["place"], f["place_kind"] = new
                 fillups += 1
         if events_changed or fillups:
             _LOGGER.info("Relabelled places on %s journeys and %s fill-ups", journeys, fillups)
@@ -605,6 +635,50 @@ class CarLogbook:
                 await self._save()
                 return True
         return False
+
+    async def async_add_journey(
+        self,
+        start: datetime,
+        end: datetime,
+        start_odometer: float,
+        end_odometer: float,
+        *,
+        start_fuel_pct: float | None = None,
+        end_fuel_pct: float | None = None,
+        start_place: str | None = None,
+        end_place: str | None = None,
+        purpose: str = "private",
+    ) -> str:
+        """Add a missed journey by hand, as an ignition on and off."""
+        start, end = dt_util.as_utc(start), dt_util.as_utc(end)
+        if end <= start:
+            raise ValueError("The end must be after the start")
+        if end_odometer < start_odometer:
+            raise ValueError("The end odometer must not be below the start odometer")
+        events = self.data["events"]
+        before = [e for e in events if datetime.fromisoformat(e["time"]) <= start and e.get("fuel_pct") is not None]
+        after = [e for e in events if datetime.fromisoformat(e["time"]) >= end and e.get("fuel_pct") is not None]
+        current = _float(self.hass.states.get(self.fuel))
+        if start_fuel_pct is None:
+            start_fuel_pct = before[-1]["fuel_pct"] if before else (after[0]["fuel_pct"] if after else current)
+        if end_fuel_pct is None:
+            end_fuel_pct = after[0]["fuel_pct"] if after else start_fuel_pct
+        jid = uuid.uuid4().hex[:12]
+
+        def event(eid: str, when: datetime, on: bool, odo: float, fuel: float | None, place: str | None) -> dict[str, Any]:
+            return {
+                "id": eid, "time": when.isoformat(), "on": on, "odometer_mi": float(odo), "fuel_pct": fuel,
+                "lat": None, "lon": None, "place": place or "Unknown",
+                "place_kind": "manual" if place else "coords", "in_zone": False,
+            }
+
+        events.append(event(jid, start, True, start_odometer, start_fuel_pct, start_place))
+        events.append(event(f"{jid}-off", end, False, end_odometer, end_fuel_pct, end_place))
+        events.sort(key=lambda e: datetime.fromisoformat(e["time"]))
+        self.data["purposes"][jid] = purpose
+        self._rebuild(announce=False)
+        await self._save()
+        return jid
 
     async def async_delete_journey(self, journey_id: str) -> bool:
         if not any(j["id"] == journey_id for j in self.journeys):
