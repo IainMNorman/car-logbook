@@ -102,6 +102,10 @@ class FromJourneys(unittest.TestCase):
         journeys, _ = build(core.events_from_journeys(old, None), now_minute=2000)
         self.assertEqual([(j["id"], j["distance_mi"]) for j in journeys], [("a", 23)])
 
+    def test_fuel_burned_between_legs_counts(self):
+        events = [ev(0, True, 1319, fuel=83), ev(5, False, 1320, fuel=83), ev(40, True, 1340, fuel=77), ev(50, False, 1342, fuel=77)]
+        self.assertEqual(build(events)[0][0]["litres"], 3.0)
+
     def test_open_trip_carried_over(self):
         active = {"id": "x", "time": T0.isoformat(), "odometer_mi": 100, "fuel_pct": 80, "place": "Home"}
         events = core.events_from_journeys([], active)

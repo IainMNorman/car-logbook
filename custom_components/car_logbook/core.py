@@ -425,6 +425,8 @@ def build_journeys(
                 start, leg, off, burned = e, e, None, 0.0
             elif off is not None:
                 if (t(e) - t(off)).total_seconds() < delay(off):
+                    # Fuel that dropped while "parked" was burned on driving we never saw.
+                    burned += fuel_used_litres(off["fuel_pct"], e["fuel_pct"], tank_litres)
                     leg, off = e, None
                 else:
                     groups.append((start, off, burned))
